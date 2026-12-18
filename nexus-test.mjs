@@ -3,7 +3,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 const original=readFileSync('nexus-worker.mjs','utf8');
 assert.ok(!original.includes('inline_keyboard'));
-writeFileSync('nexus-testable.mjs',original.replace('const wait23=ms=>new Promise(r=>setTimeout(r,ms));','const wait23=async()=>{};')+'\nexport {nxUser,nxAdmin,nxBeginDelivery,continueDelivery,nxTransferCommand,nxBroadcastPump,nxBCDetail,mbScopedDB,mbInstance,mbEngine,nxTrashFile,nxRestore,nxAllowed,mbSecret,nxPin,nxMaintenance,uploadStatus,nxBot,home,adHome,groupDetail};');
+writeFileSync('nexus-testable.mjs',original.replace('const wait23=ms=>new Promise(r=>setTimeout(r,ms));','const wait23=async()=>{};')+'\nexport {nxUser,nxAdmin,nxBeginDelivery,continueDelivery,nxTransferCommand,nxBroadcastPump,nxBCDetail,mbScopedDB,mbInstance,mbEngine,nxTrashFile,nxRestore,nxAllowed,mbSecret,nxPin,nxMaintenance,uploadStatus,nxBot,home,adHome,groupDetail,fileDetail};');
 const mod=await import('./nexus-testable.mjs');
 const db=new DatabaseSync(':memory:');db.exec(readFileSync('fixture.sql','utf8'));db.exec(readFileSync('nexus.sql','utf8'));
 const stmt=(s,args=[])=>({bind(...x){return stmt(s,x)},first:async()=>db.prepare(s).get(...args)||null,all:async()=>({results:db.prepare(s).all(...args)}),run:async()=>({meta:db.prepare(s).run(...args)})});
@@ -125,3 +125,106 @@ for(const [env,id] of [[root,'2'],[clone,'8']]){
 await mod.adHome(root,'1');assert.deepEqual(sent.at(-1).data.reply_markup.keyboard.at(-1).map(x=>x.text),['👑 Owner']);
 assert.equal(await admin('👑 Owner'),true);assert.equal(sent.at(-1).data.text,'@Yash_help_robot');
 console.log('PASS bottom Owner reply keyboard and exact contact response in main, clone and admin menus');
+
+// V4.3: exercise real webhook routes with mocked Telegram and isolated D1.
+const call=async(id,t,which='main',more={})=>{
+ const res=await request(root,which==='main'?url:cloneURL,m(id,t,more),which==='main'?root.WEBHOOK_SECRET:secret);
+ assert.equal(res.status,200,which+' '+t);await flush();
+};
+const sentTo=(start,id)=>sent.slice(start).filter(x=>String(x.data?.chat_id)===String(id));
+const sawMedia=(start,id)=>sentTo(start,id).some(x=>/^(sendDocument|sendMediaGroup|sendPhoto|sendVideo|copyMessage)$/.test(x.method));
+const messageTo=(start,id,pattern)=>assert.ok(sentTo(start,id).some(x=>x.method==='sendMessage'&&pattern.test(x.data.text||'')),String(pattern)+' for '+id+' after '+JSON.stringify(sentTo(start,id).map(x=>x.data.text).filter(Boolean)));
+const redeemTest=async(id,t,expected,which='main')=>{let start=sent.length;await call(id,t,which);assert.equal(sawMedia(start,id),expected,'redeem '+which+' '+t);if(!expected)messageTo(start,id,/SHARE UNAVAILABLE|expired|revoked|restricted|PRIVATE LINK|TRY AGAIN LATER/i);};
+let alias=get("SELECT * FROM nx_share_alias WHERE bot='main' AND kind='g' AND token=?",group7.token);
+assert.match(alias.slug,/^[A-Za-z0-9_-]{16}$/);assert.match(alias.code,/^[1-9][0-9]{5}$/);assert.ok(alias.code_expires<=group7.expires&&alias.code_expires<=Date.now()/1000+86400);
+await redeemTest('101','/start k_'+alias.slug,true);
+await call('102','🔢 Download by Code');assert.match(sent.at(-1).data.text,/six-digit/);
+await redeemTest('102',alias.code,true);
+await redeemTest('103','/start g_'+group7.token,true); // canonical pre-upgrade link still works.
+await mod.groupDetail(root,'7',get('SELECT * FROM storage_groups WHERE id=?',group7.id));await call('7','🔗 Sharing Tools');assert.ok(sent.at(-1).data.text.includes(alias.slug));
+await call('7','♻ Regenerate Code');
+let newAlias=get("SELECT * FROM nx_share_alias WHERE bot='main' AND kind='g' AND token=?",group7.token);assert.equal(newAlias.slug,alias.slug);assert.notEqual(newAlias.code,alias.code);assert.equal(get("SELECT count(*) n FROM nx_used_codes WHERE bot='main' AND code=?",alias.code).n,1);
+await redeemTest('104',alias.code,false);await redeemTest('105','/code '+newAlias.code,true);
+await call('7','🔐 Restrict Link');await call('7','123456');assert.equal(get('SELECT recipient FROM nx_policy WHERE bot=? AND token=?','main',group7.token).recipient,'123456'); // six-digit recipient remains a recipient.
+await redeemTest('106','/start k_'+alias.slug,false);await redeemTest('107',newAlias.code,false);await redeemTest('123456',newAlias.code,true);
+await call('7','🌐 Public Link');await redeemTest('108',newAlias.code,true);
+exec("UPDATE nx_share_alias SET code_expires=0 WHERE bot='main' AND token=?",group7.token);
+await redeemTest('109',newAlias.code,false);await redeemTest('110','/start k_'+alias.slug,true);await call('7','♻ Regenerate Code');
+newAlias=get("SELECT * FROM nx_share_alias WHERE bot='main' AND token=?",group7.token);assert.ok(newAlias.code_expires>Date.now()/1000);
+const originalExpiry=get('SELECT expires FROM storage_groups WHERE id=?',group7.id).expires;
+exec('UPDATE storage_groups SET expires=0 WHERE id=?',group7.id);await redeemTest('111','/start k_'+alias.slug,false);await redeemTest('112',newAlias.code,false);exec('UPDATE storage_groups SET expires=? WHERE id=?',originalExpiry,group7.id);
+for(let i=0;i<5;i++)await redeemTest('113','000000',false);
+let start=sent.length;await call('113',newAlias.code);assert.ok(!sawMedia(start,'113'));messageTo(start,'113',/TRY AGAIN LATER/);
+const preserved=get("SELECT count(*) n FROM files WHERE owner='7' AND deleted=0").n;await call('7','🔒 Revoke Link');assert.equal(get('SELECT token FROM storage_groups WHERE id=?',group7.id).token,null);await redeemTest('114',newAlias.code,false);await redeemTest('115','/start k_'+alias.slug,false);assert.equal(get("SELECT count(*) n FROM files WHERE owner='7' AND deleted=0").n,preserved);
+console.log('PASS main code entry, direct code, short link, old link, regeneration, expiration, recipient restrictions, rate protection and revocation');
+
+// Clone same functionality, scoped to the generating bot only.
+const cg=await clone.DB.prepare("SELECT * FROM storage_groups WHERE owner='8' AND state='done'").first();
+const ca=get("SELECT * FROM nx_share_alias WHERE bot='1234' AND token=?",cg.token);assert.ok(ca?.code);await redeemTest('201',ca.code,true,'1234');await redeemTest('202','/start k_'+ca.slug,true,'1234');await redeemTest('203','/start k_'+ca.slug,false,'main');
+await mod.groupDetail(clone,'8',cg);await call('8','🔗 Sharing Tools','1234');await call('8','♻ Regenerate Code','1234');
+const ca2=get("SELECT * FROM nx_share_alias WHERE bot='1234' AND token=?",cg.token);assert.equal(ca2.slug,ca.slug);assert.notEqual(ca2.code,ca.code);await redeemTest('204',ca.code,false,'1234');await redeemTest('205',ca2.code,true,'1234');
+await call('8','🔒 Revoke Link','1234');await redeemTest('206',ca2.code,false,'1234');
+console.log('PASS clone short links, codes, regeneration, revocation and cross-bot isolation');
+
+// Single-file sharing, old links, expiry renewals and deletion cannot leak a file.
+await mod.fileDetail(root,'2',get('SELECT * FROM files WHERE id=2'));await call('2','🔄 New Link');await call('2','24 Hours');
+let ss=get("SELECT * FROM shares WHERE owner='2' AND file_id=2"),sa=get("SELECT * FROM nx_share_alias WHERE bot='main' AND kind='s' AND token=?",ss.token);
+assert.ok(sa);await redeemTest('301',sa.code,true);await redeemTest('302','/start k_'+sa.slug,true);await redeemTest('303','/start s_'+ss.token,true);
+await call('2','🔄 New Link');await call('2','7 Days');let ss2=get("SELECT * FROM shares WHERE owner='2' AND file_id=2"),sa2=get("SELECT * FROM nx_share_alias WHERE bot='main' AND token=?",ss2.token);
+assert.notEqual(ss2.token,ss.token);await redeemTest('304',sa.code,false);await redeemTest('305','/start k_'+sa.slug,false);await redeemTest('306',sa2.code,true);await call('2','🗑️ Delete');await call('2','✅ Confirm Delete');await redeemTest('307',sa2.code,false);
+assert.equal(get('SELECT deleted FROM files WHERE id=2').deleted,1);await mod.nxRestore(root,'2',2);await redeemTest('308','/start k_'+sa2.slug,false);
+console.log('PASS single-file link generation, short/code/legacy retrieval, renewal, deletion and safe restoration');
+
+// Numeric collection names and searches stay independent of code redemption.
+await call('401','📤 Smart Upload');await call('401','123456');assert.equal(get("SELECT data FROM nx_sessions WHERE bot='main' AND user='401'").data,'123456');
+await call('401','24 Hours');assert.ok(get("SELECT id FROM storage_groups WHERE owner='401' AND state='active'"));
+await call('401','✅ Finish & Keep');await call('402','🔎 Find Files');await call('402','123456');assert.match(sent.at(-1).data.text,/SEARCH RESULTS/);
+console.log('PASS numeric input contexts are preserved');
+
+// Smoke all top-level reply keyboard actions through the actual routing, with no live Telegram traffic.
+const homeButtons={'📤 Smart Upload':/NAME YOUR COLLECTION/,'📁 My Vault':/MY VAULT/,'⚡ Transfers':/TRANSFER/,'🔎 Find Files':/FIND FILES/,'🔗 My Links':/ACTIVE LINKS/,'⚙ Settings':/SETTINGS/,'🤖 Create Your Bot':/CREATE YOUR BOT/,'🔢 Download by Code':/DOWNLOAD BY CODE/,'👑 Owner':/@Yash_help_robot/};
+let viewers=['501','502'],branches=['main','1234'];
+let buttonCount=0;
+for(let i=0;i<branches.length;i++){
+ let who=viewers[i],env=i?clone:root;await mod.home(env,who);
+ let kb=sent.at(-1).data.reply_markup.keyboard.flat().map(x=>x.text);
+ for(let [button,pattern] of Object.entries(homeButtons)){assert.ok(kb.includes(button));await mod.home(env,who);let start=sent.length;await call(who,button,branches[i]);messageTo(start,who,pattern);buttonCount++;}
+}
+let adminButtons={'🤖 Bot Network':/CLONE|BOT NETWORK/i,'📡 Broadcast':/BROADCAST CENTER/,'⚡ Transfer Engine':/TRANSFER ENGINE/,'📊 Analytics':/CONTROL CENTER/,'💾 Data Recovery':/DATA RECOVERY/,'🩺 System Health':/SYSTEM HEALTH/,'🛡 Security':/SECURITY/,'⚙ Configuration':/CONFIGURATION/,'📁 Original Storage':/MY CLOUD/,'🛠 Maintenance':/CONTROL CENTER/,'👑 Owner':/@Yash_help_robot/};
+for(let [button,pattern] of Object.entries(adminButtons)){await mod.adHome(root,'1');assert.ok(sent.at(-1).data.reply_markup.keyboard.flat().some(x=>x.text===button));let start=sent.length;await call('1',button);messageTo(start,'1',pattern);buttonCount++;}
+await call('1','🛠 Maintenance'); // restore fixture's maintenance setting after smoke test.
+for(let [button,pattern] of Object.entries({'📋 My Stored Files':/MY COLLECTIONS/,'⭐ Favourites':/FAVOURITES/,'🗑 Recycle Bin':/RECYCLE BIN/,'🕒 Activity':/RECENT FILES/,'📊 My Statistics':/MY STATISTICS/,'ℹ️ Storage Info':/STORAGE INFO/,'🔔 Promo Notifications':/SETTINGS/,'🕒 Transfer History':/TRANSFER HISTORY/})){
+ let start=sent.length;await call('501',button);messageTo(start,'501',pattern);buttonCount++;
+}
+console.log('PASS '+buttonCount+' main/clone/admin/settings/vault reply-keyboard routes, plus tested upload, transfer, sharing, rename, archive, broadcast and ownership workflows');
+
+// Remaining management and collection action buttons, including mocked admin changes.
+let start2=sent.length;await call('5','🤖 My Storage Bots');messageTo(start2,'5',/@clone_bot/);
+start2=sent.length;await call('1','👑 All Users Storage');messageTo(start2,'1',/ALL USERS STORAGE/);
+start2=sent.length;await call('1','🤖 Bot Network');messageTo(start2,'1',/MANAGE CLONES/);
+await call('1','🔧 @clone_bot');assert.match(sent.at(-1).data.text,/@clone_bot/);
+await call('1','⏸ Pause Clone');assert.equal(get("SELECT paused FROM managed_admin_flags WHERE bot_id='1234'").paused,1);
+start2=sent.length;await call('207','/start','1234');messageTo(start2,'207',/paused/);
+await call('1','▶️ Resume Clone');assert.equal(get("SELECT paused FROM managed_admin_flags WHERE bot_id='1234'").paused,0);
+start2=sent.length;await call('1','🔍 Check Clone');messageTo(start2,'1',/Telegram API reachable/);
+await call('1','🔄 Repair Webhook');assert.ok(sent.some(x=>x.method==='setWebhook'&&x.url.includes('1234:child')));
+await call('1','⚙ Configuration');await call('1','➕ Bot Creation');
+start2=sent.length;await call('502','🤖 Create Your Bot','1234');messageTo(start2,'502',/creation is paused/);
+await call('1','➕ Bot Creation');await call('1','🏷 Apply Admin Name');assert.ok(sent.some(x=>x.method==='setMyName'));
+await call('1','📡 Broadcast');await call('1','📣 New Announcement');await call('1','✖ Discard Draft');assert.equal(get('SELECT count(*) n FROM nx_draft').n,0);
+await call('1','📋 Announcement History');let scheduled=get("SELECT id FROM nx_announcement WHERE state='queued' LIMIT 1");await call('1','📣 #'+scheduled.id);await call('1','✖ Cancel Announcement');assert.equal(get('SELECT state FROM nx_announcement WHERE id=?',scheduled.id).state,'cancelled');
+await call('1','📡 Broadcast Menu');assert.match(sent.at(-1).data.text,/BROADCAST CENTER/);
+console.log('PASS managed-bot list, admin reporting, clone pause/resume/check/repair, creation control, brand name, broadcast history/cancel/discard');
+
+// Existing collection actions after adding sharing tools.
+await mod.groupDetail(root,'7',get('SELECT * FROM storage_groups WHERE id=?',group7.id));await call('7','🔄 New Link');await call('7','7 Days');
+let renewed=get("SELECT * FROM storage_groups WHERE id=?",group7.id);assert.ok(renewed.token);assert.notEqual(renewed.token,group7.token);
+await call('7','➕ Add & Back Up');await call('7','','main',{document:{file_id:'append-test',file_unique_id:'append-test',file_name:'appended.txt',file_size:42}});
+await call('7','🔄 Refresh Count');await call('7','✅ Done');assert.ok(get("SELECT id FROM files WHERE owner='7' AND batch_id=? AND name='appended.txt'",group7.id));
+await mod.groupDetail(root,'7',renewed);await call('7','📋 View Files');let member=sent.at(-1).data.reply_markup.keyboard.flat().find(x=>x.text.includes('appended.txt'));assert.ok(member);await call('7',member.text);
+start2=sent.length;await call('7','⬇️ Download');assert.ok(sawMedia(start2,'7'));
+await call('7','🗑️ Remove File');await call('7','✅ Confirm Delete');assert.equal(get("SELECT deleted FROM files WHERE owner='7' AND name='appended.txt'").deleted,1);
+await mod.groupDetail(root,'7',renewed);start2=sent.length;await call('7','⬇️ Download All');assert.ok(sawMedia(start2,'7'));
+await mod.groupDetail(root,'7',renewed);await call('7','🗑️ Delete');await call('7','✅ Confirm Delete');assert.equal(get('SELECT state FROM storage_groups WHERE id=?',group7.id).state,'deleted');
+await call('7','🗑 Recycle Bin');assert.ok(sent.at(-1).data.reply_markup.keyboard.flat().some(x=>x.text.startsWith('♻️ ')));
+console.log('PASS collection link renewal, append, refresh, done, member view/download/remove, full download, collection deletion/trash');

@@ -50,7 +50,7 @@ if(t===CONFIRM&&s.mode==='confirm'){await e.DB.batch([q(e,'UPDATE files SET dele
 return home(e,id);}
 export default {async scheduled(event,e,ctx){ctx.waitUntil(Promise.allSettled([scheduled22(e),mbScheduled(e),nxBroadcastPump(e),nxMaintenance(e)]));},async fetch(req,e,ctx){let url=new URL(req.url);
 
-if(url.pathname==='/health'&&req.method==='GET'){try{await e.DB.prepare('SELECT 1').first();return json({ok:true,name:APP,version:'4.2.1',database:'connected',telegram_configured:configured(e),mode:'my_storage_multi_upload',keyboard:'reply'});}catch{return json({ok:false,database:'unavailable'},503);}}
+if(url.pathname==='/health'&&req.method==='GET'){try{await e.DB.prepare('SELECT 1').first();return json({ok:true,name:APP,version:'4.3.0',database:'connected',telegram_configured:configured(e),mode:'my_storage_multi_upload',keyboard:'reply'});}catch{return json({ok:false,database:'unavailable'},503);}}
 if(url.pathname==='/'&&req.method==='GET')return html('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>YASH CLOUD STORAGE</title><style>body{background:#111827;color:#eee;font:16px system-ui;max-width:500px;margin:40px auto;padding:20px}input,button{box-sizing:border-box;width:100%;padding:12px;margin:10px 0;border-radius:10px}a{color:#9bf}</style><h1>☁ YASH CLOUD STORAGE</h1><p>Original My Storage mode</p><p>Telegram configuration: '+(configured(e)?'Ready':'Waiting for variables')+'</p><form method="post" action="/setup"><label>Webhook secret <input name="secret" type="password" autocomplete="off" required></label><button>Activate Telegram webhook</button></form><p><a href="/health">Health status</a></p>');
 if(url.pathname==='/setup'&&req.method==='POST'){if(!configured(e))return json({ok:false,error:'Set required variables first'},503);let form=await req.formData();if(form.get('secret')!==e.WEBHOOK_SECRET)return json({ok:false,error:'Unauthorized'},403);try{let bot=await tg(e,'getMe');await tg(e,'setWebhook',{url:url.origin+'/telegram/webhook',secret_token:e.WEBHOOK_SECRET,allowed_updates:['message','callback_query','managed_bot'],max_connections:1});return json({ok:true,bot:bot.username,webhook:url.origin+'/telegram/webhook'});}catch{return json({ok:false,error:'Telegram setup failed'},502);}}
 const managedRoute=/^\/telegram\/managed\/([1-9]\d{0,15})$/.exec(url.pathname);if(managedRoute&&req.method==='POST')return mbRoute(req,e,managedRoute[1],ctx);
@@ -503,8 +503,8 @@ async function bcPump(e){
 }
 
 
-/* YASH CLOUD STORAGE v4.2.1 — native reply keyboards and progress UI. */
-const NX={owner:'👑 Owner',upload:'📤 Smart Upload',vault:'📁 My Vault',transfers:'⚡ Transfers',find:'🔎 Find Files',links:'🔗 My Links',settings:'⚙ Settings',create:'🤖 Create Your Bot',favorite:'⭐ Favourites',trash:'🗑 Recycle Bin',activity:'🕒 Activity',rename:'✏ Rename',star:'⭐ Toggle Favourite',revoke:'🔒 Revoke Link',private:'🔐 Restrict Link',sharePublic:'🌐 Public Link',pause:'⏸ Pause Transfer',resume:'▶ Resume Transfer',cancel:'✖ Stop Transfer',retry:'🔄 Retry Failed',pauseUpload:'⏸ Pause Upload',resumeUpload:'▶ Resume Upload',endUpload:'✅ Finish & Keep',trashConfirm:'✅ Move to Trash',restore:'♻ Restore',history:'🕒 Transfer History',promo:'🔔 Promo Notifications',storageInfo:'ℹ️ Storage Info',analytics:'📊 My Statistics',admin:'🛡 Admin Panel',network:'🤖 Bot Network',broadcast:'📡 Broadcast',health:'🩺 System Health',recovery:'💾 Data Recovery',engine:'⚡ Transfer Engine',security:'🛡 Security',config:'⚙ Configuration',metrics:'📊 Analytics',newBC:'📣 New Announcement',bcService:'🛠 Service Notice',bcPromo:'📢 Optional Promotion',bcSchedule:'🕒 Schedule',bcNow:'⚡ Send Now',bcConfirm:'✅ Confirm Send',bcAbort:'✖ Discard Draft',bcJobs:'📋 Announcement History',bcStop:'✖ Cancel Announcement',bcRetry:'🔄 Retry Announcement',bcBack:'📡 Broadcast Menu'};
+/* YASH CLOUD STORAGE v4.3 — native reply keyboards and progress UI. */
+const NX={codeEntry:'🔢 Download by Code',shareTools:'🔗 Sharing Tools',regenCode:'♻ Regenerate Code',owner:'👑 Owner',upload:'📤 Smart Upload',vault:'📁 My Vault',transfers:'⚡ Transfers',find:'🔎 Find Files',links:'🔗 My Links',settings:'⚙ Settings',create:'🤖 Create Your Bot',favorite:'⭐ Favourites',trash:'🗑 Recycle Bin',activity:'🕒 Activity',rename:'✏ Rename',star:'⭐ Toggle Favourite',revoke:'🔒 Revoke Link',private:'🔐 Restrict Link',sharePublic:'🌐 Public Link',pause:'⏸ Pause Transfer',resume:'▶ Resume Transfer',cancel:'✖ Stop Transfer',retry:'🔄 Retry Failed',pauseUpload:'⏸ Pause Upload',resumeUpload:'▶ Resume Upload',endUpload:'✅ Finish & Keep',trashConfirm:'✅ Move to Trash',restore:'♻ Restore',history:'🕒 Transfer History',promo:'🔔 Promo Notifications',storageInfo:'ℹ️ Storage Info',analytics:'📊 My Statistics',admin:'🛡 Admin Panel',network:'🤖 Bot Network',broadcast:'📡 Broadcast',health:'🩺 System Health',recovery:'💾 Data Recovery',engine:'⚡ Transfer Engine',security:'🛡 Security',config:'⚙ Configuration',metrics:'📊 Analytics',newBC:'📣 New Announcement',bcService:'🛠 Service Notice',bcPromo:'📢 Optional Promotion',bcSchedule:'🕒 Schedule',bcNow:'⚡ Send Now',bcConfirm:'✅ Confirm Send',bcAbort:'✖ Discard Draft',bcJobs:'📋 Announcement History',bcStop:'✖ Cancel Announcement',bcRetry:'🔄 Retry Announcement',bcBack:'📡 Broadcast Menu'};
 const nxBot=e=>e.NX_BOT||'main';
 const nxRoot=e=>e.NX_ROOT||e;
 const nxNow=()=>Math.floor(Date.now()/1000);
@@ -515,9 +515,81 @@ const nxPlain=s=>{let safe=esc24(String(s));let i=safe.indexOf('\n');return i<0?
 function nxKeyboard(e,kb){
  return {keyboard:kb.map(row=>row.map(label=>{let text=mbPublicText(e,label);let style=/^(✖|❌|🗑|⏸|🛠 Maintenance)/u.test(text)?'danger':/^(✅|▶|📤|➕|♻)/u.test(text)?'success':/^(⚡|🤖|📡|🔄|⬇|📁|🛡)/u.test(text)?'primary':undefined;return {text,...(style?{style}:{})};})),resize_keyboard:true,is_persistent:true,input_field_placeholder:'Choose an action or send a message'};
 }
-function nxMainKeys(e,id){return [[NX.upload,NX.vault],[NX.transfers,NX.find],[NX.links,NX.settings],[NX.create],...(!e.MB_TENANT?[[MB_LIST],...(id===e.OWNER_ID?[[AD_HOME,ALL]]:[])]:[]),[NX.owner]];}
+function nxMainKeys(e,id){return [[NX.upload,NX.vault],[NX.transfers,NX.find],[NX.links,NX.settings],[NX.create,NX.codeEntry],...(!e.MB_TENANT?[[MB_LIST],...(id===e.OWNER_ID?[[AD_HOME,ALL]]:[])]:[]),[NX.owner]];}
 const nxAdminKeys=[[NX.network,NX.broadcast],[NX.engine,NX.metrics],[NX.recovery,NX.health],[NX.security,NX.config],[AD_STORAGE,AD_SERVICE],[NX.owner]];
 async function nxOwner(e,id){await tg(e,'sendMessage',{chat_id:id,text:'@Yash_help_robot'});return true;}
+// A short alias maps to the existing canonical share token; no new media or access permissions are created.
+const nxCodeTTL=86400;
+const nxRandomSlug=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(12)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function nxRandomCode(){const a=new Uint32Array(1),range=900000,limit=Math.floor(0x100000000/range)*range;do{crypto.getRandomValues(a);}while(a[0]>=limit);return String(100000+a[0]%range);}
+async function nxAlias(e,id,kind,token,expires,rotate=false){
+ if(!token||expires<=nxNow())return null;
+ let bot=nxBot(e),a=await first(e,'SELECT * FROM nx_share_alias WHERE bot=? AND kind=? AND token=? AND owner=?',bot,kind,token,id);
+ for(let i=0;!a&&i<4;i++){
+  await run(e,'INSERT OR IGNORE INTO nx_share_alias(bot,kind,token,owner,slug) VALUES(?,?,?,?,?)',bot,kind,token,id,nxRandomSlug());
+  a=await first(e,'SELECT * FROM nx_share_alias WHERE bot=? AND kind=? AND token=? AND owner=?',bot,kind,token,id);
+ }
+ if(!a)return null;
+ if(rotate||!a.code){
+  for(let i=0;i<12;i++){
+   let code=nxRandomCode(),reserved=await run(e,'INSERT OR IGNORE INTO nx_used_codes(bot,code) VALUES(?,?)',bot,code);
+   if(!reserved.meta?.changes)continue;
+   // Never reassign a previously issued number to another share in the same bot.
+   // Compare-and-set handles repeated or concurrent regeneration safely.
+   let updated=await run(e,'UPDATE nx_share_alias SET code=?,code_expires=? WHERE bot=? AND kind=? AND token=? AND owner=? AND code IS ?',code,Math.min(expires,nxNow()+nxCodeTTL),bot,kind,token,id,a.code);
+   if(!updated.meta?.changes)break;
+   break;
+  }
+  a=await first(e,'SELECT * FROM nx_share_alias WHERE bot=? AND kind=? AND token=? AND owner=?',bot,kind,token,id);
+ }
+ return a;
+}
+async function nxShareText(e,id,kind,token,expires,rotate=false){
+ if(!token||expires<=nxNow())return 'No active share link. Tap New Link to choose validity.';
+ let bot=await tg(e,'getMe'),base='https://t.me/'+bot.username+'?start=',canonical=base+kind+'_'+token,a=null;
+ try{a=await nxAlias(e,id,kind,token,expires,rotate);}catch(err){await nxLog(e,'short-share',err);}
+ if(!a)return '<b>Original link</b>\n'+esc24(canonical)+'\n\nShort link temporarily unavailable. Your original link still works.';
+ let active=a.code&&a.code_expires>nxNow(),code=active?'<code>'+a.code+'</code>\nCode expires: '+esc24(expiryText(a.code_expires)):'Expired or unavailable — tap Regenerate Code.';
+ return '<b>🔗 Short link</b>\n'+esc24(base+'k_'+a.slug)+'\n\n<b>🔢 Download code</b>\n'+code+'\nSend the code to this same bot. Codes last up to 24 hours; they are not passwords. Use recipient restriction for private files.\n\n<b>Original link</b>\n'+esc24(canonical);
+}
+async function nxCodeLimit(e,scope,max){
+ let w=Math.floor(nxNow()/600);
+ let r=await run(e,'INSERT INTO nx_code_limits(scope,window,hits) VALUES(?,?,1) ON CONFLICT(scope) DO UPDATE SET hits=CASE WHEN window=excluded.window THEN hits+1 ELSE 1 END,window=excluded.window WHERE window<>excluded.window OR hits<?',scope,w,max);
+ return !!r.meta?.changes;
+}
+const nxBadShare=(e,id)=>rich24(e,id,nxTitle('SHARE UNAVAILABLE','This link or code is invalid, expired, revoked, or restricted.'),[[NX.codeEntry,NX.vault],[MAIN]]);
+async function nxRedeemAlias(e,id,a,ctx){
+ if(!a||!await nxAllowed(e,id,a.token))return nxBadShare(e,id);
+ if(a.kind==='g'){
+  let g=await first(e,"SELECT * FROM storage_groups WHERE token=? AND owner=? AND state='done' AND expires>unixepoch()",a.token,a.owner);
+  if(!g)return nxBadShare(e,id);
+  await nxBeginDelivery(e,id,g,a.token);
+  ctx.waitUntil(deliveryPump24(e,id).catch(err=>nxLog(e,'share-transfer',err)));
+  return;
+ }
+ if(a.kind==='s'){
+  let f=await first(e,'SELECT f.id FROM shares s JOIN files f ON f.id=s.file_id AND f.owner=s.owner WHERE s.token=? AND s.owner=? AND s.expires>unixepoch() AND f.deleted=0',a.token,a.owner);
+  if(!f)return nxBadShare(e,id);
+  return redeem(e,id,a.token);
+ }
+ return nxBadShare(e,id);
+}
+async function nxRedeemCode(e,id,code,ctx){
+ // User budget applies across the network, bot budget bounds distributed guessing.
+ if(!await nxCodeLimit(e,'user:'+id,5)||!await nxCodeLimit(e,'bot:'+nxBot(e),100)){
+  return rich24(e,id,nxTitle('TRY AGAIN LATER','Too many code attempts. Wait up to 10 minutes or use the original share link.'),[[NX.codeEntry,NX.vault],[MAIN]]);
+ }
+ let a=await first(e,'SELECT * FROM nx_share_alias WHERE bot=? AND code=? AND code_expires>unixepoch()',nxBot(e),code);
+ return nxRedeemAlias(e,id,a,ctx);
+}
+async function nxShareTools(e,id,rotate=false){
+ let target=await nxTarget(e,id);if(!target)return nxLinks(e,id);
+ let kind=target.kind==='g'?'g':'s',expires=target.kind==='g'?target.value.expires:(target.token?await first(e,'SELECT expires FROM shares WHERE token=? AND owner=?',target.token,id):null)?.expires;
+ if(rotate&&!await nxCodeLimit(e,'rotate:'+id,5))return rich24(e,id,nxTitle('TRY AGAIN LATER','Code regeneration limit reached. Wait up to 10 minutes.'),[[NX.shareTools,MAIN]]);
+ if(rotate&&(!target.token||expires<=nxNow()))return rich24(e,id,nxTitle('SHARING TOOLS','Create a new active link before generating a code.'),[[NEW,NX.vault],[MAIN]]);
+ return rich24(e,id,nxTitle('SHARING TOOLS',await nxShareText(e,id,kind,target.token,expires,rotate)),[[NX.regenCode,NEW],[NX.private,NX.sharePublic],[NX.revoke,NX.vault],[MAIN]]);
+}
+
 const nxVaultKeys=[[FILES,NX.favorite],[NX.find,NX.links],[NX.trash,NX.activity],[NX.upload,MAIN]];
 const nxBCKeys=[[NX.newBC,NX.bcJobs],[AD_HOME]];
 const nxSession=(e,id)=>first(e,'SELECT * FROM nx_sessions WHERE bot=? AND user=?',nxBot(e),id);
@@ -584,18 +656,18 @@ uploadStatus=async(e,id,g,force=false)=>{
  }catch(err){await nxLog(e,'upload-status',err);}finally{await run(e,'UPDATE storage_groups SET status_lease=0 WHERE id=? AND owner=?',g.id,id).catch(()=>{});}
 };
 groupResult=async(e,id,g)=>{
- await run(e,'DELETE FROM nx_upload_pause WHERE bot=? AND user=?',nxBot(e),id);let c=await groupCount(e,g),bot=await tg(e,'getMe'),title=await nxCollectionName(e,id,g);
- return rich24(e,id,nxTitle('COLLECTION READY','📁 <b>'+esc24(title)+'</b>\n\n✅ <b>All received files stored</b>\n▰▰▰▰▰▰▰▰▰▰\n\n📦 '+c.n+' files · '+size(c.b)+'\n🔗 Link validity: '+esc24(expiryText(g.expires))+'\n\n<b>Share the whole collection</b>\nhttps://t.me/'+esc24(bot.username)+'?start=g_'+g.token+'\n\n<i>Anyone holding this link can open the collection unless you restrict access.</i>'),[[NX.vault,NX.links],[NX.upload,MAIN]]);
+ await run(e,'DELETE FROM nx_upload_pause WHERE bot=? AND user=?',nxBot(e),id);let c=await groupCount(e,g),title=await nxCollectionName(e,id,g);
+ await setGroupUi(e,id,'group_detail',g.id);
+ return rich24(e,id,nxTitle('COLLECTION READY','📁 <b>'+esc24(title)+'</b>\n\n✅ <b>All received files stored</b>\n▰▰▰▰▰▰▰▰▰▰\n\n📦 '+c.n+' files · '+size(c.b)+'\n🔗 Link validity: '+esc24(expiryText(g.expires))+'\n\n'+await nxShareText(e,id,'g',g.token,g.expires)+'\n\n<i>Anyone holding an unrestricted active link or code can open the collection.</i>'),[[NX.vault,NX.links],[NX.shareTools,NX.regenCode],[NX.upload,MAIN]]);
 };
 groupDetail=async(e,id,g)=>{
  await nxClear(e,id);await setGroupUi(e,id,'group_detail',g.id);let c=await first(e,'SELECT count(*) n,coalesce(sum(bytes),0) b,coalesce(sum(CASE WHEN archive_message>0 AND archive_details_message IS NOT NULL THEN 1 ELSE 0 END),0) backed FROM files WHERE owner=? AND batch_id=? AND deleted=0',id,g.id),title=await nxCollectionName(e,id,g);
- let link='Expired or revoked';if(g.token&&g.expires>nxNow()){let bot=await tg(e,'getMe');link='https://t.me/'+bot.username+'?start=g_'+g.token;}
  let policy=g.token?await first(e,'SELECT recipient FROM nx_policy WHERE bot=? AND token=?',nxBot(e),g.token):null;
- return rich24(e,id,nxTitle(title,'<b>'+c.n+' files</b> · '+size(c.b)+(e.MB_TENANT?'':'\n🗄 Backup records: '+c.backed+'/'+c.n)+'\n⏳ '+esc24(expiryText(g.expires))+'\n🔐 '+(policy?'Recipient restricted':'Anyone with valid link')+'\n\n'+esc24(link)),[[ALLDOWNLOAD21,APPEND25],[VIEW21,NX.rename],[NEW,NX.revoke],[NX.private,NX.sharePublic],[DEL,NX.vault],[MAIN]]);
+ return rich24(e,id,nxTitle(title,'<b>'+c.n+' files</b> · '+size(c.b)+(e.MB_TENANT?'':'\n🗄 Backup records: '+c.backed+'/'+c.n)+'\n⏳ '+esc24(expiryText(g.expires))+'\n🔐 '+(policy?'Recipient restricted':'Anyone with valid link')+'\n\n'+await nxShareText(e,id,'g',g.token,g.expires)),[[ALLDOWNLOAD21,APPEND25],[VIEW21,NX.rename],[NX.shareTools,NX.regenCode],[NEW,NX.revoke],[NX.private,NX.sharePublic],[DEL,NX.vault],[MAIN]]);
 };
 fileDetail=async(e,id,f)=>{
- await nxClear(e,id);await state(e,id,'detail',f.id);let s=await first(e,'SELECT token,expires FROM shares WHERE owner=? AND file_id=? ORDER BY expires DESC LIMIT 1',id,f.id);let link='No active link';if(s&&s.expires>nxNow()){let bot=await tg(e,'getMe');link='https://t.me/'+bot.username+'?start=s_'+s.token;}
- return rich24(e,id,nxTitle('FILE DETAILS','<b>'+esc24(f.name)+'</b>\n💾 '+size(f.bytes)+' · '+esc24(f.kind)+'\n📥 '+f.downloads+' downloads\n⭐ '+(f.favorite?'Favourite':'Not starred')+'\n\n'+esc24(link)),[[DOWNLOAD,NX.star],[NX.rename,NEW],[NX.private,NX.revoke],[DEL,NX.vault],[MAIN]]);
+ await nxClear(e,id);await state(e,id,'detail',f.id);let s=await first(e,'SELECT token,expires FROM shares WHERE owner=? AND file_id=? ORDER BY expires DESC LIMIT 1',id,f.id);
+ return rich24(e,id,nxTitle('FILE DETAILS','<b>'+esc24(f.name)+'</b>\n💾 '+size(f.bytes)+' · '+esc24(f.kind)+'\n📥 '+f.downloads+' downloads\n⭐ '+(f.favorite?'Favourite':'Not starred')+'\n\n'+await nxShareText(e,id,'s',s?.token,s?.expires)),[[DOWNLOAD,NX.star],[NX.rename,NEW],[NX.shareTools,NX.regenCode],[NX.private,NX.revoke],[DEL,NX.vault],[MAIN]]);
 };
 async function nxVault(e,id){await nxClear(e,id);let d=await first(e,'SELECT count(*) n,coalesce(sum(bytes),0) b FROM files WHERE owner=? AND deleted=0',id);return rich24(e,id,nxTitle('MY VAULT','<b>'+d.n+' files</b> · '+size(d.b)),nxVaultKeys);}
 const nxGroupLabelSQL="coalesce(t.title,(SELECT name FROM files f0 WHERE f0.owner=g.owner AND f0.batch_id=g.id AND f0.deleted=0 ORDER BY f0.id LIMIT 1),'Collection')";
@@ -731,6 +803,13 @@ async function nxUser(e,u,ctx,root){
   // Deduplicate retried Telegram updates by source message, not content: users can intentionally store copies.
   return false;
  }
+ let short=/^\/start(?:@\w+)? k_([A-Za-z0-9_-]{16})$/.exec(t);
+ if(short){await nxClear(e,id);let a=await first(e,'SELECT * FROM nx_share_alias WHERE bot=? AND slug=?',nxBot(e),short[1]);await nxRedeemAlias(e,id,a,ctx);return true;}
+ if(t===NX.codeEntry){await nxState(e,id,'code_entry');await rich24(e,id,nxTitle('DOWNLOAD BY CODE','Send the six-digit code shared with you. Use the bot that generated the code.'),[[MAIN]]);return true;}
+ let command=/^\/code(?:@\w+)?\s+([0-9]{6})$/.exec(t);
+ if(command||(/^[0-9]{6}$/.test(t)&&!['new_title','name_existing','new_expiry','rename','recipient','query'].includes(s?.mode))){await nxClear(e,id);await nxRedeemCode(e,id,command?.[1]||t,ctx);return true;}
+ if(s?.mode==='code_entry'&&!t.startsWith('/')&&t!==MAIN&&t!==BACK){await rich24(e,id,nxTitle('DOWNLOAD BY CODE','Enter exactly six digits, or return to the main menu.'),[[MAIN]]);return true;}
+ if(t===NX.shareTools||t===NX.regenCode){await nxShareTools(e,id,t===NX.regenCode);return true;}
  if([NX.upload,NX.create,NX.find,NX.transfers,NX.links].includes(t))ctx.waitUntil(tg(e,'sendChatAction',{chat_id:id,action:'typing'}).catch(()=>{}));
  if([NX.upload,BACKUP25,STORE,MB_STORE].includes(t)){await nxNamePrompt(e,id);return true;}
  if(t===NX.vault){await nxVault(e,id);return true;}
@@ -902,6 +981,7 @@ async function nxMaintenance(e){
  try{
   // Bounded upkeep: no storage records or links are deleted here.
   await run(e,'DELETE FROM nx_rate WHERE window<?',Math.floor(nxNow()/60)-1440);
+  await run(e,'DELETE FROM nx_code_limits WHERE window<?',Math.floor(nxNow()/600)-144);
   await run(e,'DELETE FROM nx_sessions WHERE touched<unixepoch()-604800');
   if(await adEnabled(e,'brand_applied_v41'))await adName(e,e.OWNER_ID);
   let main=await first(e,"SELECT checked FROM nx_health WHERE bot='main'");

@@ -1,10 +1,11 @@
-# ☁ YASH CLOUD STORAGE · V4.2.1
+# ☁ YASH CLOUD STORAGE · V4.3.0
 
 Telegram-based collection storage with Cloudflare Workers and D1. This source snapshot includes a portable base URL setting for deployment on another Worker.
 
 ## Features
 - Multi-file upload: collection name → link expiry → upload → one collection link.
 - Named collections, search, favourites, rename, private recipient-restricted links, recycle bin.
+- Short Telegram deep links and six-digit codes for collections and individual shares. The original links remain valid. Codes work only in the generating bot, expire within 24 hours (or earlier with the original link), and can be regenerated. Revoke/renew/delete and recipient restrictions still apply. Public codes are not passwords. Attempts and regeneration are rate-limited. Previously issued numbers are never reassigned in the same bot.
 - Transfer status, pause/resume/cancel, failed-file retry, live progress.
 - Managed Telegram storage bots with scoped user vaults, central operator controls and webhook health checks.
 - Service announcements and opt-in promotional notifications, including scheduled text and media broadcasts.
@@ -12,7 +13,7 @@ Telegram-based collection storage with Cloudflare Workers and D1. This source sn
 
 ## Cloudflare setup
 1. Create a D1 database and configure its ID and name in `wrangler.toml`. Set `PUBLIC_BASE_URL` to the HTTPS Worker origin, without a path.
-2. **New databases only:** initialize the empty schema using the Cloudflare D1 console or `npx wrangler d1 execute yash-cloud-storage --remote --file=schema.sql`. For an existing deployment, retain its database and records; do not replace it with an empty database.
+2. **New databases only:** initialize the empty schema using the Cloudflare D1 console or `npx wrangler d1 execute yash-cloud-storage --remote --file=schema.sql`. For an existing deployment, retain its database and records; do not replace it with an empty database. Before upgrading v4.2.1 to v4.3.0, apply the additive migration `nx-sharing.sql` using D1 (for example `npx wrangler d1 execute yash-cloud-storage --remote --file=nx-sharing.sql`).
 3. Deploy the Worker with Wrangler or the Cloudflare Workers dashboard. Keep the minute cron trigger.
 4. Configure these bindings in the Worker dashboard. Keep sensitive values as secrets; never commit them to GitHub.
 
