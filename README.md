@@ -1,4 +1,4 @@
-# ☁ YASH CLOUD STORAGE · V4.2
+# ☁ YASH CLOUD STORAGE · V4.2.1
 
 Telegram-based collection storage with Cloudflare Workers and D1. This source snapshot includes a portable base URL setting for deployment on another Worker.
 
@@ -8,7 +8,7 @@ Telegram-based collection storage with Cloudflare Workers and D1. This source sn
 - Transfer status, pause/resume/cancel, failed-file retry, live progress.
 - Managed Telegram storage bots with scoped user vaults, central operator controls and webhook health checks.
 - Service announcements and opt-in promotional notifications, including scheduled text and media broadcasts.
-- Rich Telegram text and native colored reply keyboards. No Mini App or inline-keyboard menus.
+- Rich Telegram text and native colored reply keyboards. No Mini App or inline-keyboard menus. Owner contact is the bottom button of each home menu.
 
 ## Cloudflare setup
 1. Create a D1 database and configure its ID and name in `wrangler.toml`. Set `PUBLIC_BASE_URL` to the HTTPS Worker origin, without a path.

@@ -3,7 +3,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 const original=readFileSync('nexus-worker.mjs','utf8');
 assert.ok(!original.includes('inline_keyboard'));
-writeFileSync('nexus-testable.mjs',original.replace('const wait23=ms=>new Promise(r=>setTimeout(r,ms));','const wait23=async()=>{};')+'\nexport {nxUser,nxAdmin,nxBeginDelivery,continueDelivery,nxTransferCommand,nxBroadcastPump,nxBCDetail,mbScopedDB,mbInstance,mbEngine,nxTrashFile,nxRestore,nxAllowed,mbSecret,nxPin,nxMaintenance,uploadStatus,nxBot,home,groupDetail};');
+writeFileSync('nexus-testable.mjs',original.replace('const wait23=ms=>new Promise(r=>setTimeout(r,ms));','const wait23=async()=>{};')+'\nexport {nxUser,nxAdmin,nxBeginDelivery,continueDelivery,nxTransferCommand,nxBroadcastPump,nxBCDetail,mbScopedDB,mbInstance,mbEngine,nxTrashFile,nxRestore,nxAllowed,mbSecret,nxPin,nxMaintenance,uploadStatus,nxBot,home,adHome,groupDetail};');
 const mod=await import('./nexus-testable.mjs');
 const db=new DatabaseSync(':memory:');db.exec(readFileSync('fixture.sql','utf8'));db.exec(readFileSync('nexus.sql','utf8'));
 const stmt=(s,args=[])=>({bind(...x){return stmt(s,x)},first:async()=>db.prepare(s).get(...args)||null,all:async()=>({results:db.prepare(s).all(...args)}),run:async()=>({meta:db.prepare(s).run(...args)})});
@@ -117,3 +117,11 @@ await user(root,'7',labels[1]);assert.ok(sent.at(-1).data.text.includes('Exam Pr
 let oldG='9'.repeat(32);exec("INSERT INTO storage_groups(id,owner,seconds,state) VALUES(?,'66',86400,'active')",oldG);exec("INSERT INTO storage_archive_consent(owner) VALUES('66')");
 await mod.home(root,'66');assert.match(sent.at(-1).data.text,/NAME YOUR COLLECTION/);await user(root,'66','Earlier upload');assert.equal(get("SELECT title FROM nx_titles WHERE group_id=?",oldG).title,'Earlier upload');assert.equal(get("SELECT seconds FROM storage_groups WHERE id=?",oldG).seconds,86400);
 console.log('PASS duplicate-name selection and existing active session naming');
+
+for(const [env,id] of [[root,'2'],[clone,'8']]){
+ await mod.home(env,id);assert.deepEqual(sent.at(-1).data.reply_markup.keyboard.at(-1).map(x=>x.text),['👑 Owner']);
+ assert.equal(await user(env,id,'👑 Owner'),true);assert.equal(sent.at(-1).data.text,'@Yash_help_robot');assert.equal(sent.at(-1).data.reply_markup,undefined);
+}
+await mod.adHome(root,'1');assert.deepEqual(sent.at(-1).data.reply_markup.keyboard.at(-1).map(x=>x.text),['👑 Owner']);
+assert.equal(await admin('👑 Owner'),true);assert.equal(sent.at(-1).data.text,'@Yash_help_robot');
+console.log('PASS bottom Owner reply keyboard and exact contact response in main, clone and admin menus');
