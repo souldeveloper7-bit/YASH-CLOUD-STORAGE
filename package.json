@@ -1,0 +1,11 @@
+{
+  "name": "yash-cloud-storage",
+  "version": "4.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check nexus-worker.mjs",
+    "test": "node nexus-test.mjs"
+  },
+  "engines": {"node": ">=24"}
+}

@@ -1,0 +1,14 @@
+name = "yash-cloud-storage"
+main = "nexus-worker.mjs"
+compatibility_date = "2026-12-18"
+
+[vars]
+PUBLIC_BASE_URL = "https://your-worker.your-subdomain.workers.dev"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "yash-cloud-storage"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[triggers]
+crons = ["* * * * *"]
