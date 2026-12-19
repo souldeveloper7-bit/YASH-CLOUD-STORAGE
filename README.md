@@ -1,4 +1,4 @@
-# ☁ YASH CLOUD STORAGE · V4.3.0
+# ☁ YASH CLOUD STORAGE · V4.4.0
 
 Telegram-based collection storage with Cloudflare Workers and D1. This source snapshot includes a portable base URL setting for deployment on another Worker.
 
@@ -43,3 +43,26 @@ The production Worker has no external runtime package dependencies. `schema.sql`
 Telegram retains actual media; D1 retains file IDs, collections and links. No scheduled expiry refers to share links and is not a permanent storage guarantee. Main-bot private archive copies are queued after the disclosed delay. Clone media has no independent archive by default. Telegram bot storage is not end-to-end encrypted. A separate encrypted backup and restoration plan is needed for disaster recovery.
 
 This repository contains source code only. It does not contain live bot tokens, production database IDs, user data, or a database export.
+
+
+## Google Photos personal export (V4.4.0)
+For an existing V4.3 deployment, apply the additive D1 migration `nx-google-photos.sql` before deploying. No existing tables or records need to be replaced. The feature is disabled by default.
+
+1. Enable Google Photos Picker API in your Google Cloud project.
+2. Configure the OAuth consent screen and add your own Google account as a test user. Use the single scope `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`.
+3. Create a Web application OAuth client with authorized redirect URI `YOUR_HTTPS_WORKER_ORIGIN/google-photos/callback`. The privacy page is at `YOUR_HTTPS_WORKER_ORIGIN/google-photos/privacy`.
+4. Configure Worker variables and secrets (do not commit them):
+
+| Name | Value |
+| --- | --- |
+| GOOGLE_PHOTOS_CLIENT_ID | Web OAuth client ID |
+| GOOGLE_PHOTOS_CLIENT_SECRET | Web OAuth client secret (secret) |
+| GOOGLE_PHOTOS_KEY | Cryptographically random 32-byte key in 64-character hex format (secret; generate with openssl rand -hex 32) |
+| GOOGLE_PHOTOS_ORIGIN | Exact HTTPS Worker origin, no trailing slash |
+| GOOGLE_PHOTOS_MODE | owner for initial pilot; unset to disable |
+
+5. The owner can select Import Google Photos from the reply keyboard and open the single-use authorization link in a regular browser. Google lets the account holder pick media. Automatic access to arbitrary albums or the complete library is not provided. After real end-to-end testing and applicable Google verification, public mode may be enabled for consent-based personal exports. Use a verified domain where required.
+6. Pilot limits: up to 50 selected items, 20 MiB per file; two items per scheduled iteration. Google videos may be transcoded by the Photos API. Imported items are sent as Telegram documents, and completed collections are recipient-restricted to the importing user by default. The user may explicitly choose public sharing. Main-channel automatic archiving is disabled for Google imports, even on restoration. Ordinary uploads retain existing behavior. No Google passwords or refresh tokens are stored; short-lived access credentials are encrypted and cleared when jobs finish. Photos API session cleanup is best effort. Import cancellation preserves successfully imported files; deletion queues permanent metadata cleanup after seven days and cannot recall copies already delivered to Telegram. Storage is not end-to-end encrypted.
+7. This integration is intended for personal, consent-based media export and sharing, not general-purpose hosting/CDN or a substitute for Google Photos.
+
+The test suite uses mocked provider responses, not real Google accounts. Production OAuth configuration and end-to-end transfer testing are required before launch.

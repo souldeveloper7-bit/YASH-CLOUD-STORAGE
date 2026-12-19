@@ -3,7 +3,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 const original=readFileSync('nexus-worker.mjs','utf8');
 assert.ok(!original.includes('inline_keyboard'));
-writeFileSync('nexus-testable.mjs',original.replace('const wait23=ms=>new Promise(r=>setTimeout(r,ms));','const wait23=async()=>{};')+'\nexport {nxUser,nxAdmin,nxBeginDelivery,continueDelivery,nxTransferCommand,nxBroadcastPump,nxBCDetail,mbScopedDB,mbInstance,mbEngine,nxTrashFile,nxRestore,nxAllowed,mbSecret,nxPin,nxMaintenance,uploadStatus,nxBot,home,adHome,groupDetail,fileDetail};');
+writeFileSync('nexus-testable.mjs',original.replace('const wait23=ms=>new Promise(r=>setTimeout(r,ms));','const wait23=async()=>{};')+'\nexport {nxUser,nxAdmin,nxBeginDelivery,continueDelivery,nxTransferCommand,nxBroadcastPump,nxBCDetail,mbScopedDB,mbInstance,mbEngine,nxTrashFile,nxRestore,nxAllowed,mbSecret,nxPin,nxMaintenance,uploadStatus,nxBot,home,adHome,groupDetail,fileDetail,gpPump,gpConfigured,gpAllowed,gpScheduled};');
 const mod=await import('./nexus-testable.mjs');
 const db=new DatabaseSync(':memory:');db.exec(readFileSync('fixture.sql','utf8'));db.exec(readFileSync('nexus.sql','utf8'));
 const stmt=(s,args=[])=>({bind(...x){return stmt(s,x)},first:async()=>db.prepare(s).get(...args)||null,all:async()=>({results:db.prepare(s).all(...args)}),run:async()=>({meta:db.prepare(s).run(...args)})});
@@ -228,3 +228,96 @@ await mod.groupDetail(root,'7',renewed);start2=sent.length;await call('7','⬇�
 await mod.groupDetail(root,'7',renewed);await call('7','🗑️ Delete');await call('7','✅ Confirm Delete');assert.equal(get('SELECT state FROM storage_groups WHERE id=?',group7.id).state,'deleted');
 await call('7','🗑 Recycle Bin');assert.ok(sent.at(-1).data.reply_markup.keyboard.flat().some(x=>x.text.startsWith('♻️ ')));
 console.log('PASS collection link renewal, append, refresh, done, member view/download/remove, full download, collection deletion/trash');
+
+// V4.4: OAuth state, encrypted token, explicit personal export, same-bot delivery.
+// All provider and Telegram calls below are mocked. No actual Google account is accessed.
+const origin=new URL(url).origin;
+Object.assign(root,{GOOGLE_PHOTOS_MODE:'owner',GOOGLE_PHOTOS_CLIENT_ID:'test-client.apps.googleusercontent.com',GOOGLE_PHOTOS_CLIENT_SECRET:'mock-client-secret',GOOGLE_PHOTOS_KEY:'ab'.repeat(32),GOOGLE_PHOTOS_ORIGIN:origin});
+assert.ok(mod.gpConfigured(root));assert.equal(mod.gpAllowed(root,'701'),false);assert.equal(mod.gpAllowed(root,'1'),true);
+await mod.home(root,'701');assert.ok(!sent.at(-1).data.reply_markup.keyboard.flat().some(x=>x.text==='📸 Import Google Photos'));
+await call('701','📸 Import Google Photos');assert.match(sent.at(-1).data.text,/not enabled/);
+root.GOOGLE_PHOTOS_MODE='public';
+let picked=false,pickerCalls=0,tokenCalls=0,deletedSessions=0,providerFetched=[],uploadedGoogle=[];
+const oldFetch=globalThis.fetch;
+globalThis.fetch=async (uri,options={})=>{
+ const u=new URL(uri);
+ if(u.hostname==='oauth2.googleapis.com'){
+  tokenCalls++;assert.equal(options.body.get('code_verifier').length,43);assert.equal(options.body.get('redirect_uri'),origin+'/google-photos/callback');assert.equal(options.body.get('grant_type'),'authorization_code');
+  return Response.json({access_token:'google-mock-access-secret',scope:'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',expires_in:3600});
+ }
+ if(u.hostname==='photospicker.googleapis.com'){
+  assert.equal(options.headers.authorization,'Bearer google-mock-access-secret');
+  if(u.pathname==='/v1/sessions'&&options.method==='POST'){pickerCalls++;assert.equal(JSON.parse(options.body).pickingConfig.maxItemCount,'50');return Response.json({id:'session-'+pickerCalls,pickerUri:'https://photos.google.com/picker/mock-'+pickerCalls,expireTime:new Date(Date.now()+7200000).toISOString(),pollingConfig:{pollInterval:'10s',timeoutIn:'3600s'}});}
+  if(u.pathname.startsWith('/v1/sessions/')&&options.method==='DELETE'){deletedSessions++;return Response.json({});}
+  if(u.pathname.startsWith('/v1/sessions/'))return Response.json({mediaItemsSet:picked,pollingConfig:{pollInterval:'10s',timeoutIn:'3600s'}});
+  const photo=(id,base,name,type='PHOTO',mime='image/jpeg',processingStatus='READY')=>({id,type,mediaFile:{baseUrl:base,filename:name,mimeType:mime,mediaFileMetadata:{videoMetadata:{processingStatus}}}});
+  if(u.pathname==='/v1/mediaItems'){
+   if(u.searchParams.get('sessionId')==='session-2')return Response.json({mediaItems:[photo('clone','https://lh3.googleusercontent.com/p/clone','clone-photo.jpg')]});
+   if(!u.searchParams.get('pageToken'))return Response.json({mediaItems:[photo('one','https://lh3.googleusercontent.com/p/one','personal-photo.jpg'),photo('video','https://lh3.googleusercontent.com/p/video','personal-video.mp4','VIDEO','video/mp4')],nextPageToken:'page-two'});
+   return Response.json({mediaItems:[photo('large','https://lh3.googleusercontent.com/p/large','large.mp4','VIDEO','video/mp4'),photo('not-ready','https://lh3.googleusercontent.com/p/notready','processing.mp4','VIDEO','video/mp4','PROCESSING'),photo('unsafe','https://example.invalid/secret','bad.jpg')]});
+  }
+  throw Error('Unexpected Google API call');
+ }
+ if(u.hostname.endsWith('.googleusercontent.com')){
+  providerFetched.push(u.pathname);assert.equal(options.headers.authorization,'Bearer google-mock-access-secret');assert.equal(options.redirect,'error');
+  if(u.pathname.endsWith('/large=dv'))return new Response(new Uint8Array([1]),{headers:{'content-type':'video/mp4','content-length':String(21*1024*1024)}});
+  return new Response(new Uint8Array([1,2,3,4]),{headers:{'content-type':u.pathname.endsWith('=dv')?'video/mp4':'image/jpeg','content-length':'4'}});
+ }
+ if(u.hostname==='api.telegram.org'&&options.body instanceof FormData&&options.body.get('disable_content_type_detection')==='true'){
+  const d=options.body.get('document');assert.ok(d instanceof Blob);assert.equal(d.size,4);const chat_id=options.body.get('chat_id');
+  uploadedGoogle.push({chat_id,bot:u.pathname.split('/')[1],name:d.name});return Response.json({ok:true,result:{message_id:++mid,document:{file_id:'google-file-'+mid,file_unique_id:'google-unique-'+mid,file_size:d.size}}});
+ }
+ return oldFetch(uri,options);
+};
+const gpWeb=(path,opts={})=>web.fetch(new Request(path.startsWith('https:')?path:origin+path,opts),root,ctx);
+const gpGetJob=id=>get("SELECT * FROM nx_gp_jobs WHERE user=? ORDER BY created DESC,rowid DESC LIMIT 1",id);
+const gpConnect=async(id,which='main',extra=false)=>{
+ const start=sent.length;await call(id,'📸 Import Google Photos',which);
+ const msg=sentTo(start,id).find(x=>x.method==='sendMessage'&&x.data.text.includes('/google-photos/connect?k='));
+ assert.ok(msg);let connect=msg.data.text.match(/https:\/\/[^"<]+\/google-photos\/connect\?k=[A-Za-z0-9_-]+/)[0];
+ let job=gpGetJob(id);assert.equal(job.state,'new');assert.ok(!connect.includes(job.ticket_hash));
+ let landing=await gpWeb(connect);assert.equal(landing.status,200);assert.match(await landing.text(),/Continue with Google/);
+ const ticket=new URL(connect).searchParams.get('k');
+ const post=consent=>({method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({k:ticket,name:'My Google export',seconds:'86400',consent})});
+ if(extra){
+  assert.equal((await gpWeb('/google-photos/connect',{...post('yes'),headers:{...post('yes').headers,origin:'https://example.invalid'}})).status,403);
+  assert.equal((await gpWeb('/google-photos/connect',post('no'))).status,400);
+ }
+ let login=await gpWeb('/google-photos/connect',post('yes'));assert.equal(login.status,303);
+ const oauth=new URL(login.headers.get('location')),cookie=login.headers.get('set-cookie').split(';')[0],state=oauth.searchParams.get('state');
+ assert.equal(oauth.hostname,'accounts.google.com');assert.equal(oauth.searchParams.get('scope'),'https://www.googleapis.com/auth/photospicker.mediaitems.readonly');assert.equal(oauth.searchParams.get('code_challenge_method'),'S256');assert.equal(oauth.searchParams.get('access_type'),'online');assert.match(login.headers.get('set-cookie'),/HttpOnly; SameSite=Lax/);
+ if(extra){
+  assert.equal((await gpWeb(connect)).status,410);assert.equal((await gpWeb('/google-photos/connect',post('yes'))).status,410);
+  assert.equal((await gpWeb('/google-photos/callback?code=mock&state='+state)).status,403);
+  assert.equal((await gpWeb('/google-photos/callback?code=mock&state='+'x'.repeat(43),{headers:{Cookie:cookie}})).status,403);
+ }
+ let cb=await gpWeb('/google-photos/callback?code=mock&state='+state,{headers:{Cookie:cookie}});assert.equal(cb.status,200);assert.match(await cb.text(),/Open Google Photos Picker/);
+ assert.equal((await gpWeb('/google-photos/callback?code=mock&state='+state,{headers:{Cookie:cookie}})).status,403);
+ job=gpGetJob(id);assert.equal(job.state,'picking');assert.ok(job.access&&!job.access.includes('google-mock-access-secret'));assert.equal(job.verifier,null);assert.equal(job.ticket_hash,null);assert.equal(job.browser_hash,null);assert.equal(job.state_hash,null);
+ return job;
+};
+const gpTick=async(id)=>{let j=gpGetJob(id);exec('UPDATE nx_gp_jobs SET next_at=0 WHERE id=?',j.id);await mod.gpPump(root);return gpGetJob(id);};
+let gj=await gpConnect('701','main',true);assert.equal(tokenCalls,1);
+await call('701','📥 Google Photos Status');assert.match(sent.at(-1).data.text,/Waiting for your Google Photos selection/);
+assert.equal((await gpTick('701')).state,'picking');picked=true;assert.equal((await gpTick('701')).state,'listing');
+assert.equal((await gpTick('701')).state,'listing');assert.equal((await gpTick('701')).state,'importing');
+gj=await gpTick('701');assert.equal(gj.saved,2);assert.equal(gj.state,'importing');
+gj=await gpTick('701');gj=await gpTick('701');assert.equal(gj.state,'complete');assert.equal(gj.saved,2);assert.equal(gj.skipped,3);assert.equal(gj.access,null);assert.equal(gj.queue,null);assert.equal(gj.picker_id,null);assert.ok(deletedSessions>=1);assert.ok(providerFetched.includes('/p/one=d'));assert.ok(providerFetched.includes('/p/video=dv'));assert.ok(!providerFetched.some(x=>x.includes('notready')));
+const gg=get("SELECT * FROM storage_groups WHERE id=?",gj.group_id);assert.equal(gg.state,'done');assert.equal(gg.owner,'701');assert.equal(await mod.nxAllowed(root,'701',gg.token),true);assert.equal(await mod.nxAllowed(root,'702',gg.token),false);
+assert.equal(get("SELECT count(*) n FROM files WHERE batch_id=? AND note='google-photos-import'",gg.id).n,2);
+assert.equal(get("SELECT count(*) n FROM storage_archive_jobs j JOIN files f ON j.file_id=f.id WHERE f.batch_id=?",gg.id).n,0);
+const ga=get("SELECT * FROM nx_share_alias WHERE token=? AND bot='main'",gg.token);assert.ok(ga?.code);await redeemTest('702',ga.code,false);await redeemTest('701',ga.code,true);
+let startGP=sent.length;await call('1','👑 All Users Storage');assert.ok(!sentTo(startGP,'1').some(x=>(x.data.text||'').includes('personal-photo.jpg')));
+let gf=get("SELECT * FROM files WHERE batch_id=? ORDER BY id LIMIT 1",gg.id);await mod.nxTrashFile(root,'701',gf);await mod.nxRestore(root,'701',gf.id);assert.equal(get('SELECT count(*) n FROM storage_archive_jobs WHERE file_id=?',gf.id).n,0);
+console.log('PASS Google OAuth one-time ticket, CSRF, PKCE, browser binding, replay, encrypted token, selection polling, paging, bounded download, photo/video delivery, private link, no owner archive, token cleanup and restoration privacy');
+let cj=await gpConnect('703','1234');assert.equal(cj.bot,'1234');assert.equal((await gpTick('703')).state,'listing');assert.equal((await gpTick('703')).state,'importing');cj=await gpTick('703');assert.equal(cj.state,'complete');assert.equal(cj.saved,1);assert.ok(uploadedGoogle.some(x=>x.bot.includes('1234:child')&&x.chat_id==='703'));
+const cgg=await clone.DB.prepare("SELECT * FROM storage_groups WHERE id=?").bind(cj.group_id).first();assert.equal(cgg.state,'done');assert.equal(get("SELECT count(*) n FROM storage_groups WHERE id=?",cj.group_id).n,0);assert.equal(get("SELECT recipient FROM nx_policy WHERE bot='1234' AND token=?",cgg.token).recipient,'703');
+await call('704','📸 Import Google Photos');await call('704','✖ Cancel Google Import');assert.equal(gpGetJob('704').state,'cancelled');assert.equal(gpGetJob('704').ticket_hash,null);
+await call('705','📸 Import Google Photos');exec("UPDATE nx_gp_jobs SET expires=0 WHERE user='705'");await mod.gpPump(root);assert.equal(gpGetJob('705').state,'failed');assert.equal(gpGetJob('705').ticket_hash,null);
+console.log('PASS managed clone import isolation, cancellation and expiration cleanup');
+// Explicitly deleted Google data is purged after the trash grace period; restored files are not removed.
+const other=get("SELECT * FROM files WHERE owner='701' AND note='google-photos-import' AND batch_id=?",gg.id);
+await mod.nxTrashFile(root,'701',other);assert.equal(get("SELECT count(*) n FROM nx_gp_erase WHERE bot='main' AND user='701' AND file_id=?",other.id).n,1);
+exec('UPDATE nx_gp_erase SET due=0 WHERE file_id=?',other.id);await mod.gpScheduled(root);assert.equal(get('SELECT * FROM files WHERE id=?',other.id),undefined);assert.ok(get('SELECT * FROM files WHERE id=?',gf.id));
+root.GOOGLE_PHOTOS_MODE='off';assert.equal(mod.gpConfigured(root),false);assert.equal((await gpWeb('/google-photos/connect')).status,503);assert.equal((await gpWeb('/google-photos/privacy')).status,200);
+console.log('PASS seven-day Google deletion purge, restore protection and disabled-by-default setup');

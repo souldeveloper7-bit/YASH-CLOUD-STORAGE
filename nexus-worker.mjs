@@ -26,7 +26,7 @@ async function newLink(e,id,f,seconds){let bot=await tg(e,'getMe');let token=cry
 async function deliver(e,to,f){let methods={document:'sendDocument',photo:'sendPhoto',video:'sendVideo',audio:'sendAudio',animation:'sendAnimation',voice:'sendVoice',video_note:'sendVideoNote',sticker:'sendSticker'};if(f.telegram_file_id&&methods[f.kind]){try{return await tg(e,methods[f.kind],{chat_id:to,[f.kind]:f.telegram_file_id});}catch(err){if(!f.archive_message||transient22(err))throw err;}}if(f.archive_message&&(f.archive_chat||e.STORAGE_CHAT_ID))return tg(e,'copyMessage',{chat_id:to,from_chat_id:f.archive_chat||e.STORAGE_CHAT_ID,message_id:f.archive_message});throw new Error('unavailable');}
 async function fileDetail(e,id,f){await state(e,id,'detail',f.id);let s=await first(e,'SELECT token,expires FROM shares WHERE owner=? AND file_id=? ORDER BY expires DESC LIMIT 1',id,f.id);let link='Not generated';if(s&&s.expires>Math.floor(Date.now()/1000)){let bot=await tg(e,'getMe');link='https://t.me/'+bot.username+'?start=s_'+s.token;}else if(s)link='Expired';return send(e,id,'📄 '+f.name+'\n💾 Size: '+size(f.bytes)+'\n📥 Downloads: '+f.downloads+'\n⏰ Expires: '+(s?expiryText(s.expires):'Not generated')+'\n🔗 '+link,[[DOWNLOAD,NEW],[DEL],[FILES,MAIN]]);}
 async function list(e,id,page=0){page=Math.max(0,Math.min(100000,Number(page)||0));let rs=await rows(e,'SELECT id,name,bytes FROM files WHERE owner=? AND deleted=0 ORDER BY id DESC LIMIT 9 OFFSET ?',id,page*8);if(!rs.length&&page>0)return list(e,id,page-1);await state(e,id,'list',null,null,page);let kb=rs.slice(0,8).map(f=>['📄 #'+f.id+' '+f.name.slice(0,40)]),nav=[];if(page)nav.push(PREV);if(rs.length>8)nav.push(NEXT);if(nav.length)kb.push(nav);kb.push([BACKUP25,MAIN]);return send(e,id,'📋 MY STORED FILES\nPage '+(page+1)+'\n\n'+(rs.slice(0,8).map(f=>'#'+f.id+' · '+f.name+' · '+size(f.bytes)).join('\n')||'No files stored yet.'),kb);}
-async function all(e,id,page=0){if(id!==e.OWNER_ID)return home(e,id);page=Math.max(0,Math.min(100000,Number(page)||0));let rs=await rows(e,'SELECT owner,id,name,kind,bytes,created FROM files WHERE deleted=0 ORDER BY id DESC LIMIT 9 OFFSET ?',page*8);if(!rs.length&&page>0)return all(e,id,page-1);await state(e,id,'admin',null,null,page);let nav=[],kb=[];if(page)nav.push(PREV);if(rs.length>8)nav.push(NEXT);if(nav.length)kb.push(nav);kb.push([MAIN]);return send(e,id,'👑 ALL USERS STORAGE\nPage '+(page+1)+'\n\n'+(rs.slice(0,8).map(f=>'#'+f.id+' · '+f.name+'\nUser ID: '+f.owner+' · '+size(f.bytes)+' · '+f.kind).join('\n\n')||'No files stored yet.'),kb);}
+async function all(e,id,page=0){if(id!==e.OWNER_ID)return home(e,id);page=Math.max(0,Math.min(100000,Number(page)||0));let rs=await rows(e,'SELECT owner,id,name,kind,bytes,created FROM files WHERE deleted=0 AND note<>\'google-photos-import\' ORDER BY id DESC LIMIT 9 OFFSET ?',page*8);if(!rs.length&&page>0)return all(e,id,page-1);await state(e,id,'admin',null,null,page);let nav=[],kb=[];if(page)nav.push(PREV);if(rs.length>8)nav.push(NEXT);if(nav.length)kb.push(nav);kb.push([MAIN]);return send(e,id,'👑 ALL USERS STORAGE\nPage '+(page+1)+'\n\n'+(rs.slice(0,8).map(f=>'#'+f.id+' · '+f.name+'\nUser ID: '+f.owner+' · '+size(f.bytes)+' · '+f.kind).join('\n\n')||'No files stored yet.'),kb);}
 async function receive(e,id,m,f,s){if(s?.mode!=='waiting'||!expiryOptions.some(x=>x[1]===s.duration))return send(e,id,'Choose Store a File and expiry first. This file has not been saved.',mainKeys(e,id));let old=await first(e,'SELECT * FROM files WHERE owner=? AND source_message=?',id,m.message_id);if(old)return old.deleted?home(e,id):fileDetail(e,id,old);await run(e,'INSERT OR IGNORE INTO files(owner,source_message,archive_message,unique_file,name,kind,bytes,folder,telegram_file_id) VALUES(?,?,0,?,?,?,?,?,?)',id,m.message_id,f.unique,f.name,f.kind,f.bytes,'',f.telegramId);let saved=await first(e,'SELECT * FROM files WHERE owner=? AND source_message=?',id,m.message_id);if(!saved)throw new Error('metadata');let link;try{link=await newLink(e,id,saved,s.duration);}catch{await state(e,id,'detail',saved.id);return send(e,id,'File saved. Link creation failed; tap New Link.',[[NEW,DOWNLOAD],[FILES,MAIN]]);}await state(e,id,'home');return send(e,id,'✅ File Stored Successfully!\n\n📄 File: '+saved.name+'\n💾 Size: '+size(saved.bytes)+'\n⏰ Link expires: '+expiryText(link.expires)+'\n\n🔗 '+link.url,mainKeys(e,id));}
 async function redeem(e,id,token){let f=await first(e,'SELECT f.* FROM shares s JOIN files f ON f.id=s.file_id AND f.owner=s.owner WHERE s.token=? AND s.expires>unixepoch() AND f.deleted=0',token);if(!f||!await nxAllowed(e,id,token))return send(e,id,'This link has expired, is private or was revoked.',mainKeys(e,id));try{await deliver(e,id,f);}catch{return send(e,id,'File unavailable.',mainKeys(e,id));}await run(e,'UPDATE files SET downloads=downloads+1 WHERE id=? AND owner=?',f.id,f.owner);return send(e,id,'File delivered.',mainKeys(e,id));}
 async function handle(e,u){if(u.callback_query){let c=u.callback_query;try{await tg(e,'answerCallbackQuery',{callback_query_id:c.id,text:'Old menu. Send /start.',show_alert:true});}catch{}return;}let m=u.message;if(!m||m.chat?.type!=='private'||!m.from)return;let id=String(m.from.id),t=(m.text||'').trim(),s=await ui(e,id),f=media(m);
@@ -48,9 +48,10 @@ if(t===NEW&&s.mode==='detail')return chooseExpiry(e,id,'regen',file.id);
 if(t===DEL&&s.mode==='detail'){await state(e,id,'confirm',file.id);return send(e,id,'Delete this storage record and revoke its link? Telegram may retain the underlying media and any previous archive copy.',[[CONFIRM,BACK],[MAIN]]);}
 if(t===CONFIRM&&s.mode==='confirm'){await e.DB.batch([q(e,'UPDATE files SET deleted=1 WHERE id=? AND owner=?',file.id,id),q(e,'DELETE FROM shares WHERE file_id=? AND owner=?',file.id,id)]);return home(e,id,'✅ File removed from your storage list.');}}
 return home(e,id);}
-export default {async scheduled(event,e,ctx){ctx.waitUntil(Promise.allSettled([scheduled22(e),mbScheduled(e),nxBroadcastPump(e),nxMaintenance(e)]));},async fetch(req,e,ctx){let url=new URL(req.url);
+export default {async scheduled(event,e,ctx){ctx.waitUntil(Promise.allSettled([scheduled22(e),mbScheduled(e),nxBroadcastPump(e),nxMaintenance(e),gpScheduled(e)]));},async fetch(req,e,ctx){let url=new URL(req.url);
 
-if(url.pathname==='/health'&&req.method==='GET'){try{await e.DB.prepare('SELECT 1').first();return json({ok:true,name:APP,version:'4.3.0',database:'connected',telegram_configured:configured(e),mode:'my_storage_multi_upload',keyboard:'reply'});}catch{return json({ok:false,database:'unavailable'},503);}}
+if(url.pathname.startsWith('/google-photos/'))return gpRoute(req,e,url,ctx);
+if(url.pathname==='/health'&&req.method==='GET'){try{await e.DB.prepare('SELECT 1').first();return json({ok:true,name:APP,version:'4.4.0',database:'connected',telegram_configured:configured(e),mode:'my_storage_multi_upload',keyboard:'reply'});}catch{return json({ok:false,database:'unavailable'},503);}}
 if(url.pathname==='/'&&req.method==='GET')return html('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>YASH CLOUD STORAGE</title><style>body{background:#111827;color:#eee;font:16px system-ui;max-width:500px;margin:40px auto;padding:20px}input,button{box-sizing:border-box;width:100%;padding:12px;margin:10px 0;border-radius:10px}a{color:#9bf}</style><h1>☁ YASH CLOUD STORAGE</h1><p>Original My Storage mode</p><p>Telegram configuration: '+(configured(e)?'Ready':'Waiting for variables')+'</p><form method="post" action="/setup"><label>Webhook secret <input name="secret" type="password" autocomplete="off" required></label><button>Activate Telegram webhook</button></form><p><a href="/health">Health status</a></p>');
 if(url.pathname==='/setup'&&req.method==='POST'){if(!configured(e))return json({ok:false,error:'Set required variables first'},503);let form=await req.formData();if(form.get('secret')!==e.WEBHOOK_SECRET)return json({ok:false,error:'Unauthorized'},403);try{let bot=await tg(e,'getMe');await tg(e,'setWebhook',{url:url.origin+'/telegram/webhook',secret_token:e.WEBHOOK_SECRET,allowed_updates:['message','callback_query','managed_bot'],max_connections:1});return json({ok:true,bot:bot.username,webhook:url.origin+'/telegram/webhook'});}catch{return json({ok:false,error:'Telegram setup failed'},502);}}
 const managedRoute=/^\/telegram\/managed\/([1-9]\d{0,15})$/.exec(url.pathname);if(managedRoute&&req.method==='POST')return mbRoute(req,e,managedRoute[1],ctx);
@@ -503,8 +504,8 @@ async function bcPump(e){
 }
 
 
-/* YASH CLOUD STORAGE v4.3 — native reply keyboards and progress UI. */
-const NX={codeEntry:'🔢 Download by Code',shareTools:'🔗 Sharing Tools',regenCode:'♻ Regenerate Code',owner:'👑 Owner',upload:'📤 Smart Upload',vault:'📁 My Vault',transfers:'⚡ Transfers',find:'🔎 Find Files',links:'🔗 My Links',settings:'⚙ Settings',create:'🤖 Create Your Bot',favorite:'⭐ Favourites',trash:'🗑 Recycle Bin',activity:'🕒 Activity',rename:'✏ Rename',star:'⭐ Toggle Favourite',revoke:'🔒 Revoke Link',private:'🔐 Restrict Link',sharePublic:'🌐 Public Link',pause:'⏸ Pause Transfer',resume:'▶ Resume Transfer',cancel:'✖ Stop Transfer',retry:'🔄 Retry Failed',pauseUpload:'⏸ Pause Upload',resumeUpload:'▶ Resume Upload',endUpload:'✅ Finish & Keep',trashConfirm:'✅ Move to Trash',restore:'♻ Restore',history:'🕒 Transfer History',promo:'🔔 Promo Notifications',storageInfo:'ℹ️ Storage Info',analytics:'📊 My Statistics',admin:'🛡 Admin Panel',network:'🤖 Bot Network',broadcast:'📡 Broadcast',health:'🩺 System Health',recovery:'💾 Data Recovery',engine:'⚡ Transfer Engine',security:'🛡 Security',config:'⚙ Configuration',metrics:'📊 Analytics',newBC:'📣 New Announcement',bcService:'🛠 Service Notice',bcPromo:'📢 Optional Promotion',bcSchedule:'🕒 Schedule',bcNow:'⚡ Send Now',bcConfirm:'✅ Confirm Send',bcAbort:'✖ Discard Draft',bcJobs:'📋 Announcement History',bcStop:'✖ Cancel Announcement',bcRetry:'🔄 Retry Announcement',bcBack:'📡 Broadcast Menu'};
+/* YASH CLOUD STORAGE v4.4 — native reply keyboards and progress UI. */
+const NX={gpImport:'📸 Import Google Photos',gpStatus:'📥 Google Photos Status',gpCancel:'✖ Cancel Google Import',codeEntry:'🔢 Download by Code',shareTools:'🔗 Sharing Tools',regenCode:'♻ Regenerate Code',owner:'👑 Owner',upload:'📤 Smart Upload',vault:'📁 My Vault',transfers:'⚡ Transfers',find:'🔎 Find Files',links:'🔗 My Links',settings:'⚙ Settings',create:'🤖 Create Your Bot',favorite:'⭐ Favourites',trash:'🗑 Recycle Bin',activity:'🕒 Activity',rename:'✏ Rename',star:'⭐ Toggle Favourite',revoke:'🔒 Revoke Link',private:'🔐 Restrict Link',sharePublic:'🌐 Public Link',pause:'⏸ Pause Transfer',resume:'▶ Resume Transfer',cancel:'✖ Stop Transfer',retry:'🔄 Retry Failed',pauseUpload:'⏸ Pause Upload',resumeUpload:'▶ Resume Upload',endUpload:'✅ Finish & Keep',trashConfirm:'✅ Move to Trash',restore:'♻ Restore',history:'🕒 Transfer History',promo:'🔔 Promo Notifications',storageInfo:'ℹ️ Storage Info',analytics:'📊 My Statistics',admin:'🛡 Admin Panel',network:'🤖 Bot Network',broadcast:'📡 Broadcast',health:'🩺 System Health',recovery:'💾 Data Recovery',engine:'⚡ Transfer Engine',security:'🛡 Security',config:'⚙ Configuration',metrics:'📊 Analytics',newBC:'📣 New Announcement',bcService:'🛠 Service Notice',bcPromo:'📢 Optional Promotion',bcSchedule:'🕒 Schedule',bcNow:'⚡ Send Now',bcConfirm:'✅ Confirm Send',bcAbort:'✖ Discard Draft',bcJobs:'📋 Announcement History',bcStop:'✖ Cancel Announcement',bcRetry:'🔄 Retry Announcement',bcBack:'📡 Broadcast Menu'};
 const nxBot=e=>e.NX_BOT||'main';
 const nxRoot=e=>e.NX_ROOT||e;
 const nxNow=()=>Math.floor(Date.now()/1000);
@@ -515,8 +516,8 @@ const nxPlain=s=>{let safe=esc24(String(s));let i=safe.indexOf('\n');return i<0?
 function nxKeyboard(e,kb){
  return {keyboard:kb.map(row=>row.map(label=>{let text=mbPublicText(e,label);let style=/^(✖|❌|🗑|⏸|🛠 Maintenance)/u.test(text)?'danger':/^(✅|▶|📤|➕|♻)/u.test(text)?'success':/^(⚡|🤖|📡|🔄|⬇|📁|🛡)/u.test(text)?'primary':undefined;return {text,...(style?{style}:{})};})),resize_keyboard:true,is_persistent:true,input_field_placeholder:'Choose an action or send a message'};
 }
-function nxMainKeys(e,id){return [[NX.upload,NX.vault],[NX.transfers,NX.find],[NX.links,NX.settings],[NX.create,NX.codeEntry],...(!e.MB_TENANT?[[MB_LIST],...(id===e.OWNER_ID?[[AD_HOME,ALL]]:[])]:[]),[NX.owner]];}
-const nxAdminKeys=[[NX.network,NX.broadcast],[NX.engine,NX.metrics],[NX.recovery,NX.health],[NX.security,NX.config],[AD_STORAGE,AD_SERVICE],[NX.owner]];
+function nxMainKeys(e,id){return [[NX.upload,NX.vault],[NX.transfers,NX.find],[NX.links,NX.settings],[NX.create,NX.codeEntry],...(gpVisible(e,id)?[[NX.gpImport,NX.gpStatus]]:[]),...(!e.MB_TENANT?[[MB_LIST],...(id===e.OWNER_ID?[[AD_HOME,ALL]]:[])]:[]),[NX.owner]];}
+const nxAdminKeys=[[NX.network,NX.broadcast],[NX.engine,NX.metrics],[NX.recovery,NX.health],[NX.security,NX.config],[AD_STORAGE,AD_SERVICE],[NX.gpImport,NX.gpStatus],[NX.owner]];
 async function nxOwner(e,id){await tg(e,'sendMessage',{chat_id:id,text:'@Yash_help_robot'});return true;}
 // A short alias maps to the existing canonical share token; no new media or access permissions are created.
 const nxCodeTTL=86400;
@@ -694,7 +695,7 @@ async function nxLinks(e,id,page=0){
 }
 async function nxStats(e,id){let r=await rows(e,'SELECT kind,count(*) n,coalesce(sum(bytes),0) b,sum(downloads) d FROM files WHERE owner=? AND deleted=0 GROUP BY kind ORDER BY b DESC',id);return rich24(e,id,nxTitle('MY STATISTICS',r.map(x=>esc24(x.kind)+' · <b>'+x.n+'</b> · '+size(x.b)+' · '+x.d+' downloads').join('\n')||'No files yet.'),[[NX.settings,NX.vault],[MAIN]]);}
 async function nxSettings(e,id){await nxClear(e,id);let p=await first(e,'SELECT promos FROM nx_preferences WHERE user=?',id);return rich24(e,id,nxTitle('SETTINGS','<b>Make your cloud your own.</b>\nOptional promotional notifications: <b>'+(p?.promos?'ON':'OFF')+'</b>\nOperational notices remain available.'),[[NX.promo,NX.analytics],[NX.storageInfo,NX.vault],[MAIN]]);}
-async function nxStorageInfo(e,id){return rich24(e,id,nxTitle('STORAGE INFO','<b>Built for organized, long-term access</b>\nTelegram stores the file media; our database keeps your file IDs, collections and share links. Choose Never Expire for links without a scheduled expiration. Storage access still depends on the bot, Telegram and retained records.\n\n<b>Privacy & storage details</b>\n'+esc24(mbNotice(e))),[[NX.settings,NX.upload],[MAIN]]);}
+async function nxStorageInfo(e,id){return rich24(e,id,nxTitle('STORAGE INFO','<b>Built for organized, long-term access</b>\nTelegram stores the file media; our database keeps your file IDs, collections and share links. Google Photos imports are user-selected exports, initially private, and do not receive an automatic owner-channel archive copy. Choose Never Expire for links without a scheduled expiration. Storage access still depends on the bot, Telegram and retained records.\n\n<b>Privacy & storage details</b>\n'+esc24(mbNotice(e))),[[NX.settings,NX.upload],[MAIN]]);}
 expiry25=async(e,id)=>{let pending=await nxSession(e,id);if(pending?.mode!=='new_expiry')return nxNamePrompt(e,id);await state(e,id,'expiry');let accepted=await archiveConsent22(e,id);return rich24(e,id,nxTitle('SELECT LINK VALIDITY','📁 <b>'+esc24(pending.data)+'</b>\n\n<b>One collection, one link.</b>\nChoose how long the link stays active. The timer begins when you tap Done.\n\n♾ Never Expire means no scheduled link expiration.'+(!accepted?'\n\n<blockquote>'+esc24(mbNotice(e))+'</blockquote>':'\nStorage details are available in Settings → Storage Info.')),expiryRows);};
 async function nxTransferScreen(e,id){
  let d=await first(e,'SELECT * FROM storage_delivery WHERE viewer=?',id);if(d){let h=await first(e,'SELECT * FROM nx_transfer WHERE bot=? AND job=?',nxBot(e),d.job_id),g=await first(e,'SELECT * FROM storage_groups WHERE id=?',d.group_id),n=g?await groupCount(e,g):{n:0};let total=h?.retry_of?((await first(e,'SELECT count(*) n FROM nx_failed WHERE bot=? AND job=?',nxBot(e),h.retry_of))?.n||0):n.n;
@@ -773,13 +774,15 @@ async function nxTransferCommand(e,id,t,ctx){
 }
 async function nxTrashFile(e,id,f,gid=''){
  let tasks=[q(e,'INSERT OR IGNORE INTO nx_trash(bot,user,file_id,group_id) VALUES(?,?,?,?)',nxBot(e),id,f.id,gid),q(e,'UPDATE files SET deleted=1 WHERE owner=? AND id=?',id,f.id),q(e,'DELETE FROM shares WHERE owner=? AND file_id=?',id,f.id)];
- if(!e.MB_TENANT)tasks.push(q(e,"INSERT INTO storage_archive_jobs(file_id,owner,operation,next_at) VALUES(?,?,'delete',unixepoch()+604800) ON CONFLICT(file_id) DO UPDATE SET operation='delete',next_at=unixepoch()+604800,attempts=0",f.id,id));
+ if(f.note===gpTag)tasks.push(q(e,'INSERT OR REPLACE INTO nx_gp_erase(bot,user,file_id,due) VALUES(?,?,?,unixepoch()+604800)',nxBot(e),id,f.id));
+ if(!e.MB_TENANT&&f.note!==gpTag)tasks.push(q(e,"INSERT INTO storage_archive_jobs(file_id,owner,operation,next_at) VALUES(?,?,'delete',unixepoch()+604800) ON CONFLICT(file_id) DO UPDATE SET operation='delete',next_at=unixepoch()+604800,attempts=0",f.id,id));
  await e.DB.batch(tasks);return rich24(e,id,nxTitle('MOVED TO TRASH','Restore within 7 days if the underlying media remains available. The file is removed from active links.'),[[NX.trash,NX.vault],[MAIN]]);
 }
 removeOne22=async(e,id,g,f)=>nxTrashFile(e,id,f,g.id);
 removeGroup22=async(e,id,g)=>{
  let tasks=[q(e,'INSERT OR IGNORE INTO nx_trash(bot,user,file_id,group_id) SELECT ?,?,id,? FROM files WHERE owner=? AND batch_id=? AND deleted=0',nxBot(e),id,g.id,id,g.id),q(e,"UPDATE storage_groups SET state='deleted',token=NULL WHERE id=? AND owner=?",g.id,id),q(e,'DELETE FROM shares WHERE owner=? AND file_id IN (SELECT id FROM files WHERE owner=? AND batch_id=?)',id,id,g.id)];
- if(!e.MB_TENANT)tasks.push(q(e,"INSERT INTO storage_archive_jobs(file_id,owner,operation,next_at) SELECT id,owner,'delete',unixepoch()+604800 FROM files WHERE owner=? AND batch_id=? AND deleted=0 ON CONFLICT(file_id) DO UPDATE SET operation='delete',next_at=unixepoch()+604800,attempts=0",id,g.id));
+ tasks.push(q(e,"INSERT OR REPLACE INTO nx_gp_erase(bot,user,file_id,due) SELECT ?,?,id,unixepoch()+604800 FROM files WHERE owner=? AND batch_id=? AND deleted=0 AND note='google-photos-import'",nxBot(e),id,id,g.id));
+ if(!e.MB_TENANT)tasks.push(q(e,"INSERT INTO storage_archive_jobs(file_id,owner,operation,next_at) SELECT id,owner,'delete',unixepoch()+604800 FROM files WHERE owner=? AND batch_id=? AND deleted=0 AND note<>'google-photos-import' ON CONFLICT(file_id) DO UPDATE SET operation='delete',next_at=unixepoch()+604800,attempts=0",id,g.id));
  tasks.push(q(e,'UPDATE files SET deleted=1 WHERE owner=? AND batch_id=?',id,g.id));await e.DB.batch(tasks);return rich24(e,id,nxTitle('COLLECTION IN TRASH','Restore individual files for 7 days. Old links stay revoked.'),[[NX.trash,NX.vault],[MAIN]]);
 };
 async function nxTrash(e,id,page=0){
@@ -790,13 +793,13 @@ async function nxRestore(e,id,fid){
  let t=await first(e,'SELECT * FROM nx_trash WHERE bot=? AND user=? AND file_id=? AND deleted_at>unixepoch()-604800',nxBot(e),id,fid);if(!t)return nxTrash(e,id);
  let f=await first(e,'SELECT * FROM files WHERE owner=? AND id=? AND deleted=1',id,fid);if(!f)return nxTrash(e,id);
   // Restoration into a live collection may expose it to old link holders; detach instead.
- let jobs=[q(e,'UPDATE files SET deleted=0,batch_id=NULL WHERE owner=? AND id=?',id,fid),q(e,'DELETE FROM nx_trash WHERE bot=? AND user=? AND file_id=?',nxBot(e),id,fid),q(e,"DELETE FROM storage_archive_jobs WHERE file_id=? AND owner=? AND operation='delete'",fid,id)];
- if(!e.MB_TENANT&&!f.archive_message)jobs.push(q(e,"INSERT OR IGNORE INTO storage_archive_jobs(file_id,owner,operation,next_at) VALUES(?,?,'copy',unixepoch()+600)",fid,id));
+ let jobs=[q(e,'UPDATE files SET deleted=0,batch_id=NULL WHERE owner=? AND id=?',id,fid),q(e,'DELETE FROM nx_trash WHERE bot=? AND user=? AND file_id=?',nxBot(e),id,fid),q(e,"DELETE FROM storage_archive_jobs WHERE file_id=? AND owner=? AND operation='delete'",fid,id),q(e,'DELETE FROM nx_gp_erase WHERE bot=? AND user=? AND file_id=?',nxBot(e),id,fid)];
+ if(!e.MB_TENANT&&!f.archive_message&&f.note!==gpTag)jobs.push(q(e,"INSERT OR IGNORE INTO storage_archive_jobs(file_id,owner,operation,next_at) VALUES(?,?,'copy',unixepoch()+600)",fid,id));
  await e.DB.batch(jobs);await nxClear(e,id);return fileDetail(e,id,await get(e,id,fid));
 }
 async function nxTarget(e,id){let s=await ui(e,id);if(s?.mode==='group_detail'&&s.group_id){let g=await groupOwned(e,id,s.group_id);return g?{kind:'g',value:g,token:g.token}:null;}if(s?.mode==='detail'&&s.file_id){let f=await get(e,id,s.file_id);if(!f)return null;let l=await first(e,'SELECT token FROM shares WHERE owner=? AND file_id=? AND expires>unixepoch() ORDER BY expires DESC LIMIT 1',id,f.id);return {kind:'f',value:f,token:l?.token};}return null;}
 async function nxUser(e,u,ctx,root){
- let m=u.message;if(!nxPrivate(m))return false;let id=String(m.from.id),t=(m.text||'').trim();if(t===NX.owner)return nxOwner(e,id);let f=media(m),s=await nxSession(e,id);
+ let m=u.message;if(!nxPrivate(m))return false;let id=String(m.from.id),t=(m.text||'').trim();if(t===NX.owner)return nxOwner(e,id);if(t===NX.gpImport){await gpStart(e,id);return true;}if(t===NX.gpStatus){await gpShow(e,id);return true;}if(t===NX.gpCancel){await gpCancel(e,id);return true;}let f=media(m),s=await nxSession(e,id);
  // Restrict expensive button bursts; files are not rejected simply for being in an album.
  if(t&&!f){let window=Math.floor(nxNow()/60);let rr=await run(e,'INSERT INTO nx_rate(bot,user,window,hits) VALUES(?,?,?,1) ON CONFLICT(bot,user) DO UPDATE SET hits=CASE WHEN window=excluded.window THEN hits+1 ELSE 1 END,window=excluded.window',nxBot(e),id,window);let rate=await first(e,'SELECT hits FROM nx_rate WHERE bot=? AND user=?',nxBot(e),id);if(rate?.hits>65){if(rate.hits===66)await send(e,id,'Too many actions. Please wait a minute.');return true;}}
  if(f){if(['new_title','new_expiry','name_existing'].includes(s?.mode)){await rich24(e,id,nxTitle('COMPLETE SETUP','Finish choosing the collection name and link validity before uploading. This file has not been stored.'),s.mode==='new_expiry'?expiryRows:[[MAIN]]);return true;}let p=await first(e,'SELECT group_id FROM nx_upload_pause WHERE bot=? AND user=?',nxBot(e),id);if(p){let ui0=await ui(e,id),g=await groupActive(e,id);if(g?.id===p.group_id||ui0?.group_id===p.group_id&&ui0.mode==='group_append'){await send(e,id,'Upload paused. This file was not saved.',[[NX.resumeUpload,NX.endUpload]]);return true;}}
@@ -999,4 +1002,217 @@ async function nxMaintenance(e){
   }catch(err){status='check-failed';await nxLog(e,'clone-health:'+b.bot_id,err);}
   await run(e,'INSERT INTO nx_health(bot,checked,status,pending) VALUES(?,unixepoch(),?,?) ON CONFLICT(bot) DO UPDATE SET checked=excluded.checked,status=excluded.status,pending=excluded.pending',b.bot_id,status,pending);
  }catch(err){await nxLog(e,'maintenance',err);}
+}
+
+/* V4.4 Google Photos personal-media export pilot. No wide-library access or refresh tokens. */
+const gpScope='https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
+const gpAPI='https://photospicker.googleapis.com/v1/';
+const gpMaxItems=50,gpMaxBytes=20*1024*1024,gpTag='google-photos-import';
+const gpActive="('new','oauth','exchange','picking','listing','importing')";
+const gpOrigin=e=>String(nxRoot(e).GOOGLE_PHOTOS_ORIGIN||nxRoot(e).PUBLIC_BASE_URL||'').replace(/\/$/,'');
+function gpConfigured(e){
+ let r=nxRoot(e);try{let u=new URL(gpOrigin(r));return ['owner','public'].includes(r.GOOGLE_PHOTOS_MODE)&&u.protocol==='https:'&&u.origin===gpOrigin(r)&&!u.username&&!u.password&&String(r.GOOGLE_PHOTOS_CLIENT_ID||'').endsWith('.apps.googleusercontent.com')&&!!r.GOOGLE_PHOTOS_CLIENT_SECRET&&/^[a-fA-F0-9]{64}$/.test(r.GOOGLE_PHOTOS_KEY||'');}catch{return false;}
+}
+const gpAllowed=(e,id)=>gpConfigured(e)&&(nxRoot(e).GOOGLE_PHOTOS_MODE==='public'||String(id)===String(nxRoot(e).OWNER_ID));
+const gpVisible=(e,id)=>gpAllowed(e,id)||String(id)===String(nxRoot(e).OWNER_ID);
+const gpB64=a=>{let v=new Uint8Array(a),t='';for(let i=0;i<v.length;i+=8192)t+=String.fromCharCode(...v.subarray(i,i+8192));return btoa(t).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');};
+const gpUn64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const gpRandom=()=>gpB64(crypto.getRandomValues(new Uint8Array(32)));
+const gpHash=async s=>gpB64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
+async function gpKey(e){return crypto.subtle.importKey('raw',Uint8Array.from(nxRoot(e).GOOGLE_PHOTOS_KEY.match(/../g),x=>parseInt(x,16)),{name:'AES-GCM'},false,['encrypt','decrypt']);}
+async function gpSeal(e,jid,field,s){let iv=crypto.getRandomValues(new Uint8Array(12)),key=await gpKey(e);let c=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(jid+':'+field)},key,new TextEncoder().encode(s));return gpB64(iv)+'.'+gpB64(c);}
+async function gpOpen(e,jid,field,s){let [iv,c]=s.split('.');let key=await gpKey(e);return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:gpUn64(iv),additionalData:new TextEncoder().encode(jid+':'+field)},key,gpUn64(c)));}
+const gpCookie='__Host-ycgp';
+const gpBrowser=req=>req.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(gpCookie+'='))?.slice(gpCookie.length+1)||'';
+const gpValidKey=s=>/^[A-Za-z0-9_-]{43}$/.test(s||'');
+const gpAttr=s=>esc24(s).replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const gpHeaders={'cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'","permissions-policy":"camera=(), microphone=(), geolocation=()"};
+function gpHTML(title,body,status=200,extra={}){
+ return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc24(title)+' — YASH CLOUD STORAGE</title><style>body{margin:0;background:#091224;color:#edf3ff;font:16px system-ui;line-height:1.55}main{max-width:500px;margin:32px auto;padding:24px}h1{font-size:30px;line-height:1.15}p{color:#c0cee6}label{display:block;margin:15px 0 6px}input:not([type=checkbox]),select,button{box-sizing:border-box;width:100%;padding:13px;border-radius:10px;font:inherit;border:1px solid #354969;background:#131f35;color:white}button,.cta{display:block;border:0;border-radius:12px;margin:20px 0;padding:14px;background:#2764ee;color:white;text-decoration:none;text-align:center;font-weight:700}a{color:#90b8ff}small{color:#a4b4ce}aside{border:1px solid #30435e;border-radius:12px;padding:14px;margin:15px 0}</style><main><small>☁ YASH CLOUD STORAGE</small><h1>'+esc24(title)+'</h1>'+body+'<p><a href="/google-photos/privacy">Import privacy &amp; data controls</a></p></main></html>',{status,headers:{...gpHeaders,'content-type':'text/html; charset=utf-8',...extra}});
+}
+const gpBack=()=>gpHTML('Return to Telegram','<p>Open the bot that generated this link and tap Google Photos Status. You can cancel an unfinished import there.</p>');
+function gpPrivacy(){return gpHTML('Google Photos import privacy','<p>YASH Cloud Storage uses Google Photos Picker only to export your explicitly selected personal photos and videos into your Telegram vault. We do not request your Google password or entire library access.</p><p>Selected media is transferred to Telegram as documents. Telegram and Cloudflare process data; the service operator has technical access to the database, which stores file identifiers and metadata. Imported media is not end-to-end encrypted and is not automatically copied into the owner-managed archive channel. The collection starts restricted to your Telegram account; you can explicitly enable link sharing later. Videos may be transcoded by Google.</p><p>Temporary Google access tokens and media retrieval URLs are encrypted, removed on completion, failure, cancellation or expiry, and not used for ads or resale. No refresh token is stored. Revoke Google access from your Google Account at any time. Cancel imports via the bot; remove imported media via My Vault. Deleted Google-imported file metadata is purged after the seven-day recycle-bin period unless restored. Telegram may retain delivered copies; expired or revoked share links cannot recall prior downloads.</p><p>Import support: <a href="https://t.me/Yash_help_robot">@Yash_help_robot</a>.</p>');}
+const gpApi=async (token,path,opts={})=>{
+ let r=await fetch(gpAPI+path,{signal:AbortSignal.timeout(30000),...opts,redirect:'error',headers:{authorization:'Bearer '+token,'content-type':'application/json',...(opts.headers||{})}});
+ if(!r.ok){let err=Error('Google request failed '+r.status);err.status=r.status;throw err;}return r.status===204?{}:r.json();
+};
+function gpGoodPicker(s){try{let u=new URL(s);return u.protocol==='https:'&&u.hostname==='photos.google.com'&&!u.port&&!u.username&&!u.password;}catch{return false;}}
+function gpMediaURL(s){try{let u=new URL(s);return u.protocol==='https:'&&(u.hostname==='googleusercontent.com'||u.hostname.endsWith('.googleusercontent.com'))&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash;}catch{return false;}}
+async function gpBotEnv(root,j){if(j.bot==='main')return root;let b=await first(root,"SELECT * FROM managed_storage_bots WHERE bot_id=? AND status='ready'",j.bot);if(!b||await adPaused(root,j.bot))return null;let i=await mbInstance(root,b);return mbEngine(root,b,i);}
+async function gpOfflineEnv(root,j){if(j.bot==='main')return root;let b=await first(root,'SELECT * FROM managed_storage_bots WHERE bot_id=?',j.bot);if(!b)return null;let i=await first(root,'SELECT bot_id FROM managed_storage_instances WHERE bot_id=? AND owner=?',b.bot_id,b.owner);return i?{...root,DB:mbScopedDB(root.DB,b),BOT_TOKEN:'',NX_BOT:b.bot_id,NX_ROOT:root,MB_TENANT:true,OWNER_ID:'',STORAGE_CHAT_ID:''}:null;}
+const gpJob=(root,id)=>first(root,'SELECT * FROM nx_gp_jobs WHERE id=?',id);
+const gpLatest=(root,e,id)=>first(root,'SELECT * FROM nx_gp_jobs WHERE bot=? AND user=? ORDER BY created DESC,rowid DESC LIMIT 1',nxBot(e),id);
+const gpStatusKeys=[[NX.gpStatus,NX.gpCancel],[NX.vault,MAIN]];
+async function gpStart(e,id){
+ let root=nxRoot(e);if(!gpAllowed(e,id))return rich24(e,id,nxTitle('GOOGLE PHOTOS','Google Photos import is not enabled for this account yet.'),nxMainKeys(e,id));
+ let active=await first(root,'SELECT * FROM nx_gp_jobs WHERE user=? AND state IN '+gpActive,id);
+ if(active){if(active.bot!==nxBot(e))return rich24(e,id,nxTitle('IMPORT IN PROGRESS','Finish or cancel your existing import in the original bot first.'),nxMainKeys(e,id));return gpShow(e,id);}
+ let ticket=gpRandom(),jid=nxUUID(),r=await run(root,'INSERT OR IGNORE INTO nx_gp_jobs(id,bot,user,ticket_hash,group_id,share_token,expires) VALUES(?,?,?,?,?,?,unixepoch()+900)',jid,nxBot(e),id,await gpHash(ticket),nxUUID(),nxUUID());
+ if(!r.meta?.changes)return gpShow(e,id);
+ let link=gpOrigin(root)+'/google-photos/connect?k='+ticket;
+ return rich24(e,id,nxTitle('GOOGLE PHOTOS IMPORT','<b>Choose personal photos and videos from Google Photos.</b>\nOpen this one-time authorization link in your regular browser. It expires in 15 minutes. Do not forward it.\n\n<a href="'+gpAttr(link)+'">Connect Google Photos</a>\n\nUp to '+gpMaxItems+' items per import; files up to 20 MiB. Your selected media becomes a private Telegram collection. No automatic owner-channel copy.'),gpStatusKeys);
+}
+async function gpShow(e,id){
+ let root=nxRoot(e),j=await gpLatest(root,e,id);if(!j)return gpStart(e,id);
+ if(j.state==='complete'||j.state==='cancelled'||j.state==='failed'){
+  return rich24(e,id,nxTitle('GOOGLE PHOTOS IMPORT','Status: '+esc24(j.state)+'\nImported: '+j.saved+'\nNot imported: '+j.skipped+'\n'+esc24(j.notice||'')+'\nFind your saved files in My Vault.'),[[NX.gpImport,NX.vault],[MAIN]]);
+ }
+ return rich24(e,id,nxTitle('GOOGLE PHOTOS IMPORT','Status: '+esc24(j.state==='picking'?'Waiting for your Google Photos selection':j.state==='new'||j.state==='oauth'?'Waiting for authorization':j.state==='listing'?'Preparing selected items':j.state==='importing'?'Importing selected files':'Connecting')+'\n'+(j.total?'<code>'+nxMeter(j.cursor,j.total)+'</code>\n':'')+'Imported: '+j.saved+' · Not imported: '+j.skipped+'\n'+(j.cancel?'Cancellation requested.':'Returning to the bot will not cancel your import.')),gpStatusKeys);
+}
+async function gpCancel(e,id){
+ let root=nxRoot(e),j=await gpLatest(root,e,id);if(!j||!['new','oauth','exchange','picking','listing','importing'].includes(j.state))return gpShow(e,id);
+ if(['new','oauth'].includes(j.state)){
+  await run(root,"UPDATE nx_gp_jobs SET state='cancelled',cancel=1,ticket_hash=NULL,state_hash=NULL,browser_hash=NULL,verifier=NULL,access=NULL,queue=NULL,picker_url=NULL,notice='Cancelled before importing.' WHERE id=? AND state IN ('new','oauth')",j.id);
+ }else await run(root,'UPDATE nx_gp_jobs SET cancel=1,next_at=0 WHERE id=?',j.id);
+ return gpShow(e,id);
+}
+async function gpRoute(req,e,url,ctx){
+ if(url.pathname==='/google-photos/privacy'&&req.method==='GET')return gpPrivacy();
+ if(!gpConfigured(e)||url.origin!==gpOrigin(e))return gpHTML('Import unavailable','<p>Google Photos import has not been configured.</p>',503);
+ if(url.pathname==='/google-photos/connect'&&req.method==='GET'){
+  let k=url.searchParams.get('k');if(!gpValidKey(k))return gpHTML('Link unavailable','<p>Request a new link in Telegram.</p>',410);
+  let j=await first(e,"SELECT * FROM nx_gp_jobs WHERE ticket_hash=? AND state='new' AND expires>unixepoch()",await gpHash(k));if(!j||!gpAllowed(e,j.user))return gpHTML('Link unavailable','<p>Request a new link in Telegram.</p>',410);
+  return gpHTML('Import your Google Photos','<p>Continue only if you requested this link in Telegram. Choose a name for your Telegram collection, then sign in on Google and select up to '+gpMaxItems+' personal photos or videos.</p><form method="post" action="/google-photos/connect"><input type="hidden" name="k" value="'+gpAttr(k)+'"><label>Collection name</label><input name="name" maxlength="100" required value="Google Photos"><label>Link validity</label><select name="seconds">'+expiryOptions.map(([name,sec])=>'<option value="'+sec+'"'+(sec===86400?' selected':'')+'>'+esc24(name)+'</option>').join('')+'</select><aside><label><input name="consent" type="checkbox" value="yes" required> I choose to transfer my selected personal media to Telegram. Cloudflare stores identifiers and metadata; the service operator has technical access to the database. No automatic owner-channel backup. The collection is restricted to my Telegram account until I explicitly share it. Files are not end-to-end encrypted. Items over 20 MiB may be skipped.</label></aside><button type="submit">Continue with Google</button></form><p><small>Open this page in Chrome or another regular browser if Google sign-in does not open inside Telegram.</small></p>');
+ }
+ if(url.pathname==='/google-photos/connect'&&req.method==='POST'){
+  if(req.headers.get('Origin')!==url.origin)return gpHTML('Invalid request','<p>Return to the bot.</p>',403);
+  if(Number(req.headers.get('content-length')||0)>8192||!(req.headers.get('content-type')||'').startsWith('application/x-www-form-urlencoded'))return gpHTML('Invalid request','<p>Return to the bot.</p>',400);
+  let form;try{let reader=req.body?.getReader(),parts=[],n=0;if(!reader)throw Error('empty');while(true){let {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>8192){await reader.cancel();throw Error('large');}parts.push(value);}form=new URLSearchParams(await new Blob(parts).text());}catch{return gpHTML('Invalid request','<p>Return to the bot.</p>',400);}
+  let k=String(form.get('k')||''),name=nxCleanName(form.get('name')),seconds=Number(form.get('seconds'));if(!gpValidKey(k)||!name||Array.from(name).length>100||!expiryOptions.some(a=>a[1]===seconds)||form.get('consent')!=='yes')return gpHTML('Confirmation required','<p>Use a valid name, select validity and consent before continuing.</p>',400);
+  let j=await first(e,"SELECT * FROM nx_gp_jobs WHERE ticket_hash=? AND state='new' AND expires>unixepoch()",await gpHash(k));if(!j||!gpAllowed(e,j.user))return gpHTML('Link unavailable','<p>Request a fresh link in the bot.</p>',410);
+  let state=gpRandom(),browser=gpRandom(),verifier=gpRandom(),encrypted=await gpSeal(e,j.id,'verifier',verifier);
+  let r=await run(e,"UPDATE nx_gp_jobs SET state='oauth',ticket_hash=NULL,state_hash=?,browser_hash=?,verifier=?,title=?,seconds=?,expires=unixepoch()+900 WHERE id=? AND state='new' AND expires>unixepoch()",await gpHash(state),await gpHash(browser),encrypted,name,seconds,j.id);if(!r.meta?.changes)return gpHTML('Link already used','<p>Request a new link in Telegram.</p>',410);
+  let dest=new URL('https://accounts.google.com/o/oauth2/v2/auth');for(let [a,b] of Object.entries({client_id:e.GOOGLE_PHOTOS_CLIENT_ID,redirect_uri:gpOrigin(e)+'/google-photos/callback',response_type:'code',scope:gpScope,state,code_challenge:await gpHash(verifier),code_challenge_method:'S256',access_type:'online',prompt:'select_account'}))dest.searchParams.set(a,b);
+  return new Response(null,{status:303,headers:{...gpHeaders,location:dest.href,'set-cookie':gpCookie+'='+browser+'; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=900'}});
+ }
+ if(url.pathname==='/google-photos/callback'&&req.method==='GET'){
+  let nonce=url.searchParams.get('state'),browser=gpBrowser(req);if(!gpValidKey(nonce)||!gpValidKey(browser))return gpHTML('Authorization unavailable','<p>Return to Telegram and create a new link.</p>',403);
+  let j=await first(e,"SELECT * FROM nx_gp_jobs WHERE state_hash=? AND browser_hash=? AND state='oauth' AND expires>unixepoch()",await gpHash(nonce),await gpHash(browser));
+  if(!j||!gpAllowed(e,j.user))return gpHTML('Authorization unavailable','<p>Return to Telegram and create a new link.</p>',403);
+  let claim=await run(e,"UPDATE nx_gp_jobs SET state='exchange',state_hash=NULL,browser_hash=NULL,expires=unixepoch()+300 WHERE id=? AND state='oauth' AND cancel=0",j.id);if(!claim.meta?.changes)return gpHTML('Authorization already used','<p>Return to Telegram.</p>',410);
+  try{
+   let code=url.searchParams.get('code');if(!code||url.searchParams.has('error'))throw Error('Authorization declined');
+   let verifier=await gpOpen(e,j.id,'verifier',j.verifier),r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',signal:AbortSignal.timeout(30000),redirect:'error',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:e.GOOGLE_PHOTOS_CLIENT_ID,client_secret:e.GOOGLE_PHOTOS_CLIENT_SECRET,code,code_verifier:verifier,grant_type:'authorization_code',redirect_uri:gpOrigin(e)+'/google-photos/callback'})});
+   if(!r.ok)throw Error('Google authorization failed');let tok=await r.json();if(!tok.access_token||!String(tok.scope||'').split(' ').includes(gpScope))throw Error('Required permission not granted');
+   let ses=await gpApi(tok.access_token,'sessions',{method:'POST',body:JSON.stringify({pickingConfig:{maxItemCount:String(gpMaxItems)}})});if(!ses.id||!gpGoodPicker(ses.pickerUri))throw Error('Picker unavailable');
+   let expires=Math.min(nxNow()+Math.max(0,Math.min(Number(tok.expires_in)||0,3600))-30,Math.floor(Date.parse(ses.expireTime||new Date(Date.now()+3600000).toISOString())/1000));
+   if(expires<=nxNow())throw Error('Authorization expired');
+   let wait=Math.max(10,Math.ceil(parseFloat(ses.pollingConfig?.pollInterval)||10)),timeout=Math.ceil(parseFloat(ses.pollingConfig?.timeoutIn)||3600);
+   expires=Math.min(expires,nxNow()+timeout);
+   let res=await run(e,"UPDATE nx_gp_jobs SET state='picking',verifier=NULL,access=?,picker_id=?,picker_url=?,expires=?,next_at=? WHERE id=? AND state='exchange' AND cancel=0",await gpSeal(e,j.id,'access',tok.access_token),ses.id,ses.pickerUri,expires,nxNow()+wait,j.id);
+   if(!res.meta?.changes){await gpApi(tok.access_token,'sessions/'+encodeURIComponent(ses.id),{method:'DELETE'}).catch(()=>{});return gpBack();}
+   return gpHTML('Select your media','<p>Your account is connected for this import only. Open Google Photos, select your photos and videos, then tap Done. The bot will import them after selection; you can return to Telegram.</p><a class="cta" href="'+gpAttr(ses.pickerUri)+'" rel="noreferrer">Open Google Photos Picker</a><p>Up to '+gpMaxItems+' items, 20 MiB per item. The import can take several minutes.</p>');
+  }catch(err){await run(e,"UPDATE nx_gp_jobs SET state='failed',verifier=NULL,access=NULL,queue=NULL,picker_id=NULL,picker_url=NULL,notice='Google connection failed or permission was not granted.' WHERE id=? AND state='exchange'",j.id);return gpHTML('Google connection failed','<p>Permission was declined, configuration is incomplete or the session expired. Return to Telegram and try again.</p>',400);}
+ }
+ return gpHTML('Not found','<p>Open an import link from your bot.</p>',404);
+}
+async function gpDownload(token,item){
+ if(!gpMediaURL(item.url)||!['PHOTO','VIDEO'].includes(item.type)||!(/^(image|video)\//.test(item.mime)))throw Error('Unsupported item');
+ let u=item.url+(item.type==='VIDEO'?'=dv':'=d'),r=await fetch(u,{signal:AbortSignal.timeout(45000),headers:{authorization:'Bearer '+token},redirect:'error'});
+ if(!r.ok){let err=Error('Media unavailable '+r.status);err.status=r.status;throw err;}
+ let len=Number(r.headers.get('content-length')||0);if(len>gpMaxBytes){await r.body?.cancel();throw Error('File exceeds import limit');}
+ let mime=(r.headers.get('content-type')||item.mime).split(';')[0];if(!/^(image|video)\//.test(mime)){await r.body?.cancel();throw Error('Unexpected media type');}
+ let reader=r.body?.getReader();if(!reader)throw Error('Missing content');let chunks=[],n=0;
+ try{while(true){let {done,value}=await reader.read();if(done)break;n+=value.byteLength;if(n>gpMaxBytes)throw Error('File exceeds import limit');chunks.push(value);}}catch(err){await reader.cancel().catch(()=>{});throw err;}finally{reader.releaseLock();}
+ if(!n)throw Error('Empty file');return new Blob(chunks,{type:mime});
+}
+async function gpUpload(e,id,item,blob){
+ let f=new FormData();f.set('chat_id',id);f.set('document',blob,item.name);f.set('disable_content_type_detection','true');
+ let r=await fetch('https://api.telegram.org/bot'+e.BOT_TOKEN+'/sendDocument',{method:'POST',signal:AbortSignal.timeout(45000),body:f,redirect:'error'}),j=await r.json();
+ if(!r.ok||!j.ok||!j.result?.document?.file_id||!j.result?.document?.file_unique_id||!j.result?.message_id){let err=Error('Telegram import failed');err.status=j.error_code||r.status;err.retryAfter=j.parameters?.retry_after;throw err;}
+ return j.result;
+}
+const gpItem=x=>({type:x.type,mime:String(x.mediaFile?.mimeType||''),url:String(x.mediaFile?.baseUrl||'').slice(0,4096),name:(String(x.mediaFile?.filename||'media').replace(/[\x00-\x1f\x7f/\\]/g,'_').slice(0,160)||'media'),ready:x.type!=='VIDEO'||x.mediaFile?.mediaFileMetadata?.videoMetadata?.processingStatus==='READY'});
+async function gpFinalize(root,j,env,status,notice){
+ // Preserve already imported files, but never expose their collection until finalized.
+ let token=j.access?await gpOpen(root,j.id,'access',j.access).catch(()=>null):null;
+ if(token&&j.picker_id)await gpApi(token,'sessions/'+encodeURIComponent(j.picker_id),{method:'DELETE'}).catch(()=>{});
+ let c=env?await first(env,'SELECT count(*) n FROM files WHERE owner=? AND batch_id=? AND deleted=0',j.user,j.group_id):{n:j.saved};
+ let n=c?.n||0,skipped=Math.max(j.skipped,j.total-n);
+ if(env&&n>0){
+  let expires=j.seconds===0?NEVER:nxNow()+j.seconds;
+  await env.DB.batch([q(env,"UPDATE storage_groups SET state='done',token=?,expires=?,finished=unixepoch() WHERE id=? AND owner=? AND state='gp_import'",j.share_token,expires,j.group_id,j.user),q(env,'INSERT OR IGNORE INTO nx_policy(bot,token,recipient) VALUES(?,?,?)',j.bot,j.share_token,j.user)]);
+ }
+ if(env&&!n)await run(env,"UPDATE storage_groups SET state='deleted' WHERE id=? AND owner=? AND state='gp_import'",j.group_id,j.user);
+ await run(root,"UPDATE nx_gp_jobs SET state=?,saved=?,skipped=?,notice=?,ticket_hash=NULL,browser_hash=NULL,state_hash=NULL,verifier=NULL,access=NULL,picker_id=NULL,picker_url=NULL,queue=NULL,inflight=0,next_at=0 WHERE id=?",status,n,skipped,notice,j.id);
+ if(!env||!env.BOT_TOKEN)return;
+ try{
+  if(n){let g=await groupOwned(env,j.user,j.group_id),share=g?'\n\n'+await nxShareText(env,j.user,'g',g.token,g.expires):'';await rich24(env,j.user,nxTitle('GOOGLE PHOTOS IMPORT','Imported <b>'+n+'</b> · Not imported: '+skipped+'\n'+esc24(notice)+'\nYour collection is initially restricted to your Telegram account. Open it in My Vault → Sharing Tools to explicitly enable public sharing.'+share),[[NX.vault,NX.links],[MAIN]]);}
+  else await rich24(env,j.user,nxTitle('GOOGLE PHOTOS IMPORT',esc24(notice)+'\nNo media was imported.'),[[NX.gpImport,NX.vault],[MAIN]]);
+ }catch{}
+}
+async function gpPump(root){
+ // One bounded import worker across all bots, avoiding memory spikes and duplicate uploads.
+ let locked=await run(root,"UPDATE nx_gp_lock SET lease=unixepoch()+300 WHERE name='pump' AND lease<=unixepoch()");if(!locked.meta?.changes)return;
+ try{
+  let j=await first(root,"SELECT * FROM nx_gp_jobs WHERE state IN "+gpActive+" AND (cancel=1 OR expires<=unixepoch() OR state IN ('picking','listing','importing') AND next_at<=unixepoch()) ORDER BY CASE WHEN cancel=1 OR expires<=unixepoch() THEN 0 ELSE 1 END,next_at,created LIMIT 1");
+  if(!j)return;
+  let env=await gpBotEnv(root,j).catch(()=>null);
+  if(!env){
+   // Finalize partial data without a live child token when paused/cancelled/expired.
+   if(j.cancel||j.expires<=nxNow()||!gpConfigured(root))await gpFinalize(root,j,await gpOfflineEnv(root,j),j.cancel?'cancelled':'failed','Import expired, cancelled or bot unavailable. Already saved files were retained.');
+   else await run(root,'UPDATE nx_gp_jobs SET next_at=unixepoch()+60 WHERE id=?',j.id);
+   return;
+  }
+  if(j.cancel||j.expires<=nxNow()||!gpAllowed(env,j.user)){await gpFinalize(root,j,env,j.cancel?'cancelled':'failed',j.cancel?'Cancelled; downloaded files were retained.':'Authorization expired or import disabled; downloaded files were retained.');return;}
+  if(!['picking','listing','importing'].includes(j.state))return;
+  try{
+   let token=await gpOpen(root,j.id,'access',j.access);
+   if(j.state==='picking'){
+    let s=await gpApi(token,'sessions/'+encodeURIComponent(j.picker_id));if(!s.mediaItemsSet){if(parseFloat(s.pollingConfig?.timeoutIn)===0){await gpFinalize(root,j,env,'failed','Selection timed out.');return;}await run(root,'UPDATE nx_gp_jobs SET next_at=? WHERE id=?',nxNow()+Math.max(10,Math.ceil(parseFloat(s.pollingConfig?.pollInterval)||10)),j.id);return;}
+    await run(root,"UPDATE nx_gp_jobs SET state='listing',next_at=0,picker_url=NULL WHERE id=?",j.id);return;
+   }
+   if(j.state==='listing'){
+    let queue=j.queue?JSON.parse(await gpOpen(root,j.id,'queue',j.queue)):{items:[],next:'',pages:0};
+    let p=new URLSearchParams({sessionId:j.picker_id,pageSize:String(gpMaxItems)});if(queue.next)p.set('pageToken',queue.next);
+    let data=await gpApi(token,'mediaItems?'+p.toString()),items=Array.isArray(data.mediaItems)?data.mediaItems:[];
+    queue.items.push(...items.slice(0,gpMaxItems-queue.items.length).map(gpItem));queue.next=String(data.nextPageToken||'');queue.pages++;
+    let more=queue.next&&queue.items.length<gpMaxItems&&queue.pages<10;
+    if(more){await run(root,'UPDATE nx_gp_jobs SET queue=?,total=?,next_at=0 WHERE id=?',await gpSeal(root,j.id,'queue',JSON.stringify(queue)),queue.items.length,j.id);return;}
+    if(!queue.items.length){await gpFinalize(root,j,env,'failed','No selected media items.');return;}
+    await env.DB.batch([q(env,"INSERT OR IGNORE INTO storage_groups(id,owner,seconds,state) VALUES(?,?,?,'gp_import')",j.group_id,j.user,j.seconds),q(env,'INSERT OR IGNORE INTO nx_titles(bot,user,group_id,title) VALUES(?,?,?,?)',j.bot,j.user,j.group_id,j.title),q(root,"UPDATE nx_gp_jobs SET state='importing',total=?,queue=?,next_at=0 WHERE id=?",queue.items.length,await gpSeal(root,j.id,'queue',JSON.stringify({items:queue.items})),j.id)]);
+    return;
+   }
+   // If a previous invocation died between upload and commit, skip that uncertain item rather than double-send.
+   if(j.inflight){await run(root,'UPDATE nx_gp_jobs SET cursor=cursor+1,skipped=skipped+1,inflight=0 WHERE id=?',j.id);j=await gpJob(root,j.id);}
+   let queue=JSON.parse(await gpOpen(root,j.id,'queue',j.queue)),started=Date.now();
+   for(let turn=0;turn<2&&j.cursor<j.total&&Date.now()-started<20000;turn++){
+    if(j.cancel||j.expires<=nxNow())break;
+    let item=queue.items[j.cursor];if(!item||!item.ready){await run(root,'UPDATE nx_gp_jobs SET cursor=cursor+1,skipped=skipped+1 WHERE id=?',j.id);j=await gpJob(root,j.id);continue;}
+    let blob;try{blob=await gpDownload(token,item);}catch(err){if(err.status===401||err.status===403){await gpFinalize(root,j,env,'failed','Google access expired or was revoked.');return;}if(err.status===429||err.status>=500){await run(root,'UPDATE nx_gp_jobs SET next_at=unixepoch()+60 WHERE id=?',j.id);return;}await run(root,'UPDATE nx_gp_jobs SET cursor=cursor+1,skipped=skipped+1 WHERE id=?',j.id);j=await gpJob(root,j.id);continue;}
+    j=await gpJob(root,j.id);if(j.cancel||j.expires<=nxNow())break;
+    await run(root,'UPDATE nx_gp_jobs SET inflight=1 WHERE id=?',j.id);
+    let msg;try{msg=await gpUpload(env,j.user,item,blob);}catch(err){if(err.status===429){await run(root,'UPDATE nx_gp_jobs SET inflight=0,next_at=? WHERE id=?',nxNow()+Math.max(10,Number(err.retryAfter)||60),j.id);return;}await run(root,'UPDATE nx_gp_jobs SET inflight=0,cursor=cursor+1,skipped=skipped+1 WHERE id=?',j.id);j=await gpJob(root,j.id);continue;}
+    let d=msg.document;
+    // Do not enqueue an owner-channel archive copy of imported Google media.
+    await env.DB.batch([q(env,"INSERT OR IGNORE INTO files(owner,source_message,archive_message,unique_file,name,kind,bytes,folder,telegram_file_id,batch_id,note) VALUES(?,?,0,?,?,'document',?,'',?,?,?)",j.user,msg.message_id,d.file_unique_id,item.name,d.file_size||blob.size,d.file_id,j.group_id,gpTag),q(root,'UPDATE nx_gp_jobs SET saved=saved+1,cursor=cursor+1,inflight=0 WHERE id=?',j.id)]);
+    j=await gpJob(root,j.id);
+   }
+   if(j.cancel||j.expires<=nxNow()||j.cursor>=j.total){await gpFinalize(root,j,env,j.cancel?'cancelled':j.expires<=nxNow()?'failed':'complete',j.cancel?'Cancelled.':j.expires<=nxNow()?'Authorization expired.':'Selection processed. Oversized, unavailable or unsupported items were skipped.');}
+   else await run(root,'UPDATE nx_gp_jobs SET next_at=unixepoch()+5 WHERE id=?',j.id);
+  }catch(err){
+   if(err.status===429||err.status>=500){await run(root,'UPDATE nx_gp_jobs SET next_at=unixepoch()+60 WHERE id=?',j.id);}
+   else await gpFinalize(root,await gpJob(root,j.id),env,'failed','Import could not continue. Saved files were retained.');
+  }
+ }finally{await run(root,"UPDATE nx_gp_lock SET lease=0 WHERE name='pump'").catch(()=>{});}
+}
+async function gpPurge(root){
+ let jobs=await rows(root,'SELECT * FROM nx_gp_erase WHERE due<=unixepoch() ORDER BY due LIMIT 4');
+ for(let j of jobs){
+  let env=await gpOfflineEnv(root,j);if(!env)continue;
+  // Only explicitly deleted Google imports, never ordinary files or restored media.
+  await env.DB.batch([q(env,"DELETE FROM files WHERE id=? AND owner=? AND deleted=1 AND note='google-photos-import'",j.file_id,j.user),q(root,'DELETE FROM nx_trash WHERE bot=? AND user=? AND file_id=?',j.bot,j.user,j.file_id),q(root,'DELETE FROM nx_gp_erase WHERE bot=? AND user=? AND file_id=?',j.bot,j.user,j.file_id)]);
+ }
+}
+async function gpScheduled(root){
+ try{
+  await gpPurge(root);
+  // If credentials are disabled, erase expired OAuth material without retaining access secrets.
+  if(!gpConfigured(root)){
+   if(!await first(root,"SELECT id FROM nx_gp_jobs WHERE state IN "+gpActive+" LIMIT 1"))return;
+   await run(root,"UPDATE nx_gp_jobs SET ticket_hash=NULL,state_hash=NULL,browser_hash=NULL,verifier=NULL,access=NULL,picker_id=NULL,picker_url=NULL,queue=NULL,cancel=1 WHERE state IN "+gpActive+" AND cancel=0");
+  }
+  await gpPump(root);
+  await run(root,"DELETE FROM nx_gp_jobs WHERE state NOT IN "+gpActive+" AND created<unixepoch()-604800");
+ }catch{ /* No provider URLs, credentials or personal filenames in runtime logs. */ }
 }
